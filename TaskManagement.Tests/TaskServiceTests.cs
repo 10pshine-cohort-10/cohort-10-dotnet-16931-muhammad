@@ -4,6 +4,7 @@ using Moq;
 using TaskManagement.API.Data;
 using TaskManagement.API.DTOs;
 using TaskManagement.API.Entities;
+using TaskManagement.API.Exceptions;
 using TaskManagement.API.Extensions;
 using TaskManagement.API.Services;
 using Xunit;
@@ -179,7 +180,7 @@ public class TaskServiceTests
         await db.SaveChangesAsync();
         var service = CreateService(db);
 
-        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => service.DeleteAsync(1, User(1)));
+        await Assert.ThrowsAsync<ForbiddenAccessException>(() => service.DeleteAsync(1, User(1)));
         Assert.NotNull(await db.Tasks.FindAsync(1));
     }
 

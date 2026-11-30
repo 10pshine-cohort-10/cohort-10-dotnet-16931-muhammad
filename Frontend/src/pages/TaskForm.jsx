@@ -21,12 +21,19 @@ export default function TaskForm({ taskId, initialTask, modalContent = false, on
   const params = useParams();
   const id = taskId || params.id; // present when editing
   const navigate = useNavigate();
-  const [form, setForm] = useState(empty);
+  const [form, setForm] = useState(() => initialTask ? formFromTask(initialTask) : empty);
   const [categories, setCategories] = useState([]);
   const [users, setUsers] = useState([]);
   const [error, setError] = useState('');
   const [fieldErrors, setFieldErrors] = useState({});
   const [busy, setBusy] = useState(false);
+  const [loadError, setLoadError] = useState('');
+  const [loadAttempt, setLoadAttempt] = useState(0);
+  const [loadedTaskId, setLoadedTaskId] = useState(() =>
+    initialTask?.id == null ? null : String(initialTask.id)
+  );
+  const hasInitialTask = Boolean(initialTask && String(initialTask.id) === String(id));
+  const taskReady = !id || hasInitialTask || loadedTaskId === String(id);
 
   useEffect(() => {
     categoriesApi.list().then(setCategories).catch(() => {});
@@ -34,15 +41,37 @@ export default function TaskForm({ taskId, initialTask, modalContent = false, on
   }, []);
 
   useEffect(() => {
-    if (!id) return;
-    if (initialTask) {
-      setForm(formFromTask(initialTask));
-      return;
+    if (hasInitialTask) {
+      setLoadError('');
+      if (loadedTaskId !== String(id)) {
+        setForm(formFromTask(initialTask));
+        setLoadedTaskId(String(id));
+      }
+      return undefined;
     }
-    tasksApi.get(id).then((task) => setForm(formFromTask(task))).catch((e) => setError(e.message));
-  }, [id, initialTask]);
+    if (!id || loadedTaskId === String(id)) return undefined;
+    let cancelled = false;
+    setLoadError('');
+    tasksApi.get(id)
+      .then((task) => {
+        if (cancelled) return;
+        setForm(formFromTask(task));
+        setLoadedTaskId(String(id));
+      })
+      .catch((e) => {
+        if (!cancelled) setLoadError(e.message);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [id, initialTask?.id, loadAttempt, loadedTaskId]);
 
-  const set = (k) => (e) => setForm({ ...form, [k]: e.target.value });
+  useEffect(() => {
+    if (!hasInitialTask) return;
+    setForm((current) => ({ ...current, status: initialTask.status }));
+  }, [id, initialTask?.id, initialTask?.status]);
+
+  const set = (k) => (e) => setForm((current) => ({ ...current, [k]: e.target.value }));
   const errorsFor = (f) =>
     Object.entries(fieldErrors).filter(([k]) => k.toLowerCase() === f).flatMap(([, v]) => v);
 
@@ -83,53 +112,64 @@ export default function TaskForm({ taskId, initialTask, modalContent = false, on
       {modalContent && <h2 className="task-form-modal-title">{id ? 'Edit task' : 'Create task'}</h2>}
       <form className={`card form-card${modalContent ? ' task-form-modal' : ''}`} onSubmit={onSubmit} noValidate>
         {error && <div className="alert" role="alert">{error}</div>}
+        {!taskReady && !loadError && <p className="muted" role="status">Loading task...</p>}
+        {loadError && (
+          <div className="alert" role="alert">
+            {loadError}
+            <button className="btn-secondary" type="button" onClick={() => setLoadAttempt((attempt) => attempt + 1)}>Retry</button>
+          </div>
+        )}
 
-        <label htmlFor="title">Title *</label>
-        <input id="title" maxLength={200} value={form.title} onChange={set('title')} required />
-        {errorsFor('title').map((m) => <p className="field-error" key={m}>{m}</p>)}
+        {taskReady && (
+        <fieldset className="task-form-fields" disabled={busy}>
+          <label htmlFor="title">Title *</label>
+          <input id="title" maxLength={200} value={form.title} onChange={set('title')} required />
+          {errorsFor('title').map((m) => <p className="field-error" key={m}>{m}</p>)}
 
-        <label htmlFor="description">Description</label>
-        <textarea id="description" rows={5} maxLength={2000} value={form.description} onChange={set('description')} />
+          <label htmlFor="description">Description</label>
+          <textarea id="description" rows={5} maxLength={2000} value={form.description} onChange={set('description')} />
 
-        <div className="form-grid">
-          <div>
-            <label htmlFor="status">Status</label>
-            <select id="status" value={form.status} onChange={set('status')}>
-              {STATUSES.map((s) => <option key={s.value} value={s.value}>{s.label}</option>)}
-            </select>
+          <div className="form-grid">
+            <div>
+              <label htmlFor="status">Status</label>
+              <select id="status" value={form.status} onChange={set('status')}>
+                {STATUSES.map((s) => <option key={s.value} value={s.value}>{s.label}</option>)}
+              </select>
+            </div>
+            <div>
+              <label htmlFor="priority">Priority</label>
+              <PriorityDropdown
+                id="priority"
+                value={form.priority}
+                onChange={(priority) => setForm((current) => ({ ...current, priority }))}
+              />
+            </div>
+            <div>
+              <label htmlFor="categoryId">Category</label>
+              <select id="categoryId" value={form.categoryId} onChange={set('categoryId')}>
+                <option value="">None</option>
+                {categories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+              </select>
+            </div>
+            <div>
+              <label htmlFor="assignedToId">Assignee</label>
+              <AssigneeDropdown
+                id="assignedToId"
+                value={form.assignedToId}
+                users={users}
+                onChange={(assignedToId) => setForm((current) => ({ ...current, assignedToId }))}
+              />
+            </div>
+            <div>
+              <label htmlFor="dueDate">Due date</label>
+              <input id="dueDate" type="date" value={form.dueDate} onChange={set('dueDate')} />
+            </div>
           </div>
-          <div>
-            <label htmlFor="priority">Priority</label>
-            <PriorityDropdown
-              id="priority"
-              value={form.priority}
-              onChange={(priority) => setForm((current) => ({ ...current, priority }))}
-            />
-          </div>
-          <div>
-            <label htmlFor="categoryId">Category</label>
-            <select id="categoryId" value={form.categoryId} onChange={set('categoryId')}>
-              <option value="">None</option>
-              {categories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-            </select>
-          </div>
-          <div>
-            <label htmlFor="assignedToId">Assignee</label>
-            <AssigneeDropdown
-              id="assignedToId"
-              value={form.assignedToId}
-              users={users}
-              onChange={(assignedToId) => setForm((current) => ({ ...current, assignedToId }))}
-            />
-          </div>
-          <div>
-            <label htmlFor="dueDate">Due date</label>
-            <input id="dueDate" type="date" value={form.dueDate} onChange={set('dueDate')} />
-          </div>
-        </div>
+        </fieldset>
+        )}
 
         <div className="actions form-actions">
-          <button className="btn-primary inline" disabled={busy}>{busy ? 'Saving…' : id ? 'Save changes' : 'Create task'}</button>
+          <button className="btn-primary inline" disabled={busy || !taskReady}>{busy ? 'Saving…' : id ? 'Save changes' : 'Create task'}</button>
           {onCancel
             ? <button className="btn-secondary" type="button" onClick={onCancel}>Cancel</button>
             : <Link className="btn-secondary as-link" to={id ? `/tasks/${id}` : '/tasks'}>Cancel</Link>}

@@ -13,8 +13,15 @@ public static class ClaimsExtensions
         int.TryParse(user.FindFirstValue(ClaimTypes.NameIdentifier), out var id)
             ? id : throw new UnauthorizedAccessException("Invalid token.");
 
-    public static IReadOnlyList<string> GetRoles(this ClaimsPrincipal user) =>
-        user.Claims.Where(c => c.Type == ClaimTypes.Role || c.Type == "role").Select(c => c.Value).ToList();
+    public static IReadOnlyList<string> GetRoles(this ClaimsPrincipal user)
+    {
+        ArgumentNullException.ThrowIfNull(user);
+
+        return user.Claims
+            .Where(c => c.Type == ClaimTypes.Role || c.Type == "role")
+            .Select(c => c.Value)
+            .ToList();
+    }
 
     public static CurrentUser ToCurrentUser(this ClaimsPrincipal user) =>
         new(user.GetUserId(), user.GetRoles().Any(r => AdminRoles.Contains(r)));

@@ -260,7 +260,7 @@ select:hover, textarea:hover { background: var(--surface-hover); } select:focus,
 .detail-layout .detail { border: 0; padding: 0; grid-template-columns: 90px 1fr; max-width: none; }
 .detail-layout dd { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .detail-layout select { height: 32px; width: auto; }
-.task-modal-backdrop { position: fixed; inset: 0; z-index: 1000; display: grid; place-items: center; padding: 24px; background: rgba(9,30,66,.48); backdrop-filter: blur(3px); }
+.task-modal-backdrop { position: fixed; inset: 0; z-index: 1103; display: grid; place-items: center; padding: 24px; background: rgba(9,30,66,.48); backdrop-filter: blur(3px); }
 :root[data-theme="dark"] .task-modal-backdrop { background: rgba(0,0,0,.72); }
 .task-modal { position: relative; width: min(1200px, 100%); max-height: calc(100vh - 48px); max-height: calc(100dvh - 48px); overflow-y: auto; padding: 28px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); box-shadow: 0 24px 64px rgba(9,30,66,.28); scrollbar-color: var(--muted) transparent; }
 .task-modal::-webkit-scrollbar-track { background: transparent; }
@@ -287,6 +287,7 @@ select:hover, textarea:hover { background: var(--surface-hover); } select:focus,
 .task-form-modal .form-actions { margin-top: 16px; }
 .task-form-modal .btn-primary.inline { width: auto; }
 .form-card { max-width: 720px; }
+.task-form-fields { width: 100%; min-width: 0; margin: 0; padding: 0; border: 0; }
 .form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 0 16px; }
 .form-actions { margin-top: 20px; }
 @media (max-width: 480px) {

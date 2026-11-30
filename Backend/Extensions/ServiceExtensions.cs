@@ -15,6 +15,9 @@ public static class ServiceExtensions
         this IServiceCollection services,
         IConfiguration cfg)
     {
+        ArgumentNullException.ThrowIfNull(services);
+        ArgumentNullException.ThrowIfNull(cfg);
+
         services.AddDbContext<AppDbContext>(o =>
             o.UseSqlServer(cfg.GetConnectionString("DefaultConnection")));
 
@@ -25,6 +28,9 @@ public static class ServiceExtensions
         this IServiceCollection services,
         IConfiguration cfg)
     {
+        ArgumentNullException.ThrowIfNull(services);
+        ArgumentNullException.ThrowIfNull(cfg);
+
         var jwt = cfg.GetSection("Jwt");
 
         var signingKey = jwt["Key"]
@@ -104,6 +110,8 @@ public static class ServiceExtensions
     public static IServiceCollection AddAppServices(
         this IServiceCollection services)
     {
+        ArgumentNullException.ThrowIfNull(services);
+
         // Authentication Services
         services.AddScoped<IAuthService, AuthService>();
         services.AddScoped<ITokenService, TokenService>();

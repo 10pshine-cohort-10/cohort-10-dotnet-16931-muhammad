@@ -5,8 +5,12 @@ const themes = ['light', 'dark', 'system'];
 const ThemeContext = createContext(null);
 
 function getInitialTheme() {
-  const savedTheme = window.localStorage.getItem(STORAGE_KEY);
-  return themes.includes(savedTheme) ? savedTheme : 'system';
+  try {
+    const savedTheme = window.localStorage.getItem(STORAGE_KEY);
+    return themes.includes(savedTheme) ? savedTheme : 'system';
+  } catch {
+    return 'system';
+  }
 }
 
 function getSystemTheme() {
@@ -31,7 +35,11 @@ export function ThemeProvider({ children }) {
   }, [resolvedTheme]);
 
   useEffect(() => {
-    window.localStorage.setItem(STORAGE_KEY, theme);
+    try {
+      window.localStorage.setItem(STORAGE_KEY, theme);
+    } catch {
+      // The selected theme remains active in memory.
+    }
   }, [theme]);
 
   const value = useMemo(() => ({ theme, resolvedTheme, setTheme }), [theme, resolvedTheme]);

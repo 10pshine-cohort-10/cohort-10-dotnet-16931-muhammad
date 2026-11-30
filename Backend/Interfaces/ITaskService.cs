@@ -14,5 +14,5 @@ public interface ITaskService
     Task DeleteAsync(int id, CurrentUser me);
     Task<DashboardDto> GetDashboardAsync(CurrentUser me);
     Task<byte[]> ExportCsvAsync(CurrentUser me);
-    Task<int> ImportCsvAsync(Stream csv, CurrentUser me);
+    Task<int> ImportCsvAsync(Stream csv, CurrentUser me, CancellationToken cancellationToken = default);
 }

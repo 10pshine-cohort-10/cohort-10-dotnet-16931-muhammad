@@ -50,6 +50,7 @@ export default function Signup() {
         <div className="auth-field">
           <label htmlFor="fullName">Full name</label>
           <input id="fullName" maxLength={100} placeholder="Your name" autoComplete="name" value={form.fullName} onChange={set('fullName')} required />
+          {messagesFor('fullname').map((m) => <p className="field-error" key={m}>{m}</p>)}
         </div>
         <div className="auth-field">
           <label htmlFor="email">Work email</label>

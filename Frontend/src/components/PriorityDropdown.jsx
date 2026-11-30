@@ -27,6 +27,7 @@ export default function PriorityDropdown({
       onKeyDown={(event) => {
         if (event.key === 'Escape' && dropdownRef.current?.open) {
           event.preventDefault();
+          event.stopPropagation();
           closeDropdown();
           dropdownRef.current.querySelector('summary')?.focus();
         }

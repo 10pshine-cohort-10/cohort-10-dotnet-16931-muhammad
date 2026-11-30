@@ -45,6 +45,7 @@ public class AppDbContext : DbContext
             e.Property(t => t.Description).HasMaxLength(2000);
             e.Property(t => t.Status).HasConversion<string>().HasMaxLength(20);
             e.Property(t => t.Priority).HasConversion<string>().HasMaxLength(20);
+            e.Property(t => t.UpdatedAt).IsConcurrencyToken();
             e.HasOne(t => t.Category).WithMany(c => c.Tasks).HasForeignKey(t => t.CategoryId).OnDelete(DeleteBehavior.SetNull);
             e.HasOne(t => t.CreatedBy).WithMany().HasForeignKey(t => t.CreatedById).OnDelete(DeleteBehavior.Restrict);
             e.HasOne(t => t.AssignedTo).WithMany().HasForeignKey(t => t.AssignedToId).OnDelete(DeleteBehavior.SetNull);

@@ -10,13 +10,13 @@ import ConfirmModal from '../components/ConfirmModal.jsx';
 import TaskModal from '../components/TaskModal.jsx';
 import TaskDetail from './TaskDetail.jsx';
 import TaskForm from './TaskForm.jsx';
-import { useTaskStatusUpdates } from '../realtime/TaskRealtimeProvider.jsx';
+import { useTaskChanges } from '../realtime/TaskRealtimeProvider.jsx';
 
 const MAX_CSV_SIZE = 5 * 1024 * 1024;
 
 export default function Tasks() {
   const [params] = useSearchParams();
-  const taskStatusUpdatedEvent = useTaskStatusUpdates();
+  const taskChangedEvent = useTaskChanges();
 
   const [filters, setFilters] = useState({
     search: '',
@@ -46,9 +46,9 @@ export default function Tasks() {
 
   useEffect(() => {
     const refreshTasks = () => setRefreshKey((key) => key + 1);
-    window.addEventListener(taskStatusUpdatedEvent, refreshTasks);
-    return () => window.removeEventListener(taskStatusUpdatedEvent, refreshTasks);
-  }, [taskStatusUpdatedEvent]);
+    window.addEventListener(taskChangedEvent, refreshTasks);
+    return () => window.removeEventListener(taskChangedEvent, refreshTasks);
+  }, [taskChangedEvent]);
 
   // Load categories
   useEffect(() => {
@@ -597,7 +597,7 @@ export default function Tasks() {
       )}
 
       {/* Pagination */}
-      {result && result.total > result.pageSize && (
+      {result && (result.total > result.pageSize || filters.page > 1) && (
         <div className="pager">
           <button
             className="btn-secondary"

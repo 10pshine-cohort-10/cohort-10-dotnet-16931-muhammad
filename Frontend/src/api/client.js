@@ -3,19 +3,100 @@ export const TASK_HUB_URL = `${API_URL.replace(/\/api$/i, '')}/hubs/tasks`;
 
 const TOKEN_KEY = 'tm_token';
 const USER_KEY = 'tm_user';
+export const SESSION_STORAGE_EVENT = 'session:storage-changed';
+
+function getStorage() {
+  try {
+    return window.localStorage;
+  } catch {
+    return null;
+  }
+}
+
+function readStorage(key) {
+  const storage = getStorage();
+  if (!storage) return { available: false, value: null };
+  try {
+    return { available: true, value: storage.getItem(key) };
+  } catch {
+    return { available: false, value: null };
+  }
+}
+
+function parseUser(value) {
+  if (value === null) return { valid: true, user: null };
+  try {
+    return { valid: true, user: JSON.parse(value) };
+  } catch {
+    return { valid: false, user: null };
+  }
+}
+
+const storedToken = readStorage(TOKEN_KEY);
+const storedUser = parseUser(readStorage(USER_KEY).value);
+let memoryToken = storedToken.available ? storedToken.value : null;
+let memoryUser = storedUser.valid ? storedUser.user : null;
+
+if (typeof window !== 'undefined') {
+  window.addEventListener('storage', (event) => {
+    if (event.key === null || event.key === TOKEN_KEY) {
+      memoryToken = event.key === null ? null : event.newValue;
+    }
+    if (event.key === null || event.key === USER_KEY) {
+      const { valid, user } = parseUser(event.key === null ? null : event.newValue);
+      memoryUser = valid ? user : null;
+    }
+    if (event.key === null || event.key === TOKEN_KEY || event.key === USER_KEY) {
+      window.dispatchEvent(new Event(SESSION_STORAGE_EVENT));
+    }
+  });
+}
 
 export const session = {
-  token: () => localStorage.getItem(TOKEN_KEY),
+  token: () => {
+    const stored = readStorage(TOKEN_KEY);
+    if (stored.available) memoryToken = stored.value;
+    return memoryToken;
+  },
   user: () => {
-    try { return JSON.parse(localStorage.getItem(USER_KEY)); } catch { return null; }
+    const stored = readStorage(USER_KEY);
+    if (stored.available) {
+      const parsed = parseUser(stored.value);
+      memoryUser = parsed.valid ? parsed.user : null;
+    }
+    return memoryUser;
   },
   save: (token, user) => {
-    localStorage.setItem(TOKEN_KEY, token);
-    localStorage.setItem(USER_KEY, JSON.stringify(user));
+    memoryToken = token;
+    memoryUser = user;
+    const storage = getStorage();
+    if (!storage) return;
+    try {
+      storage.setItem(USER_KEY, JSON.stringify(user));
+      storage.setItem(TOKEN_KEY, token);
+    } catch {
+      try {
+        storage.removeItem(TOKEN_KEY);
+        storage.removeItem(USER_KEY);
+      } catch {
+        // The in-memory session remains available for this tab.
+      }
+    }
   },
-  clear: () => {
-    localStorage.removeItem(TOKEN_KEY);
-    localStorage.removeItem(USER_KEY);
+  clear: (expectedToken) => {
+    if (expectedToken !== undefined && session.token() !== expectedToken) return false;
+    memoryToken = null;
+    memoryUser = null;
+    const storage = getStorage();
+    if (storage) {
+      try {
+        storage.removeItem(TOKEN_KEY);
+        storage.removeItem(USER_KEY);
+      } catch {
+        // The in-memory session is still cleared for this tab.
+      }
+    }
+    return true;
   },
 };
 
@@ -87,7 +168,7 @@ async function request(path, { method = 'GET', body, multipart = false, response
     (res.status === 401 ? 'Please log in again.' : 'Request failed.');
 
   if (res.status === 401 && token && !path.startsWith('/auth/login')) {
-    window.dispatchEvent(new Event('auth:expired'));
+    window.dispatchEvent(new CustomEvent('auth:expired', { detail: { token } }));
   }
   throw new ApiError(message, res.status, errors);
 }

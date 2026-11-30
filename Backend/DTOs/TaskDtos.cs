@@ -13,14 +13,20 @@ public class TaskUpsertDto
 {
     [Required, MaxLength(200)] public string Title { get; set; } = string.Empty;
     [MaxLength(2000)] public string? Description { get; set; }
+    [EnumDataType(typeof(TaskItemStatus))]
     public TaskItemStatus Status { get; set; } = TaskItemStatus.Pending;
+    [EnumDataType(typeof(TaskPriority))]
     public TaskPriority Priority { get; set; } = TaskPriority.Medium;
     public DateTime? DueDate { get; set; }
     public int? CategoryId { get; set; }
     public int? AssignedToId { get; set; }
 }
 
-public class TaskStatusDto { public TaskItemStatus Status { get; set; } }
+public class TaskStatusDto
+{
+    [EnumDataType(typeof(TaskItemStatus))]
+    public TaskItemStatus Status { get; set; }
+}
 
 public class TaskQuery
 {

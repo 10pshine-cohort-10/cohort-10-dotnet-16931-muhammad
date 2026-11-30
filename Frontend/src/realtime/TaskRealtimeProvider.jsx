@@ -3,21 +3,26 @@ import { HubConnectionBuilder, LogLevel } from '@microsoft/signalr';
 import { session, TASK_HUB_URL } from '../api/client.js';
 import { useAuth } from '../auth/AuthContext.jsx';
 
-const TASK_STATUS_UPDATED_EVENT = 'task:status-updated';
+const TASK_CHANGED_EVENT = 'task:changed';
 const TaskRealtimeContext = createContext(undefined);
 
-export const useTaskStatusUpdates = () => useContext(TaskRealtimeContext);
+export const useTaskChanges = () => useContext(TaskRealtimeContext);
 
-function normalizeStatusUpdate(change) {
+function normalizeTaskChange(change) {
   const action = change?.action ?? change?.Action;
   const taskId = change?.taskId ?? change?.TaskId ?? change?.taskID ?? change?.TaskID ?? change?.id ?? change?.Id;
   const status = change?.status ?? change?.Status;
+  const normalizedAction = String(action).toLowerCase();
 
-  if (String(action).toLowerCase() !== 'status-updated' || taskId == null || typeof status !== 'string') {
+  if (!['created', 'updated', 'deleted', 'status-updated'].includes(normalizedAction) || taskId == null) {
+    return null;
+  }
+  if (normalizedAction === 'status-updated' && typeof status !== 'string') {
     return null;
   }
 
   return {
+    action: normalizedAction,
     taskId,
     status,
     title: change.title ?? change.Title ?? '',
@@ -49,10 +54,10 @@ export function TaskRealtimeProvider({ children }) {
       .build();
 
     const handleTaskChanged = (change) => {
-      const update = normalizeStatusUpdate(change);
+      const update = normalizeTaskChange(change);
       if (!update) return;
 
-      window.dispatchEvent(new CustomEvent(TASK_STATUS_UPDATED_EVENT, { detail: update }));
+      window.dispatchEvent(new CustomEvent(TASK_CHANGED_EVENT, { detail: update }));
     };
 
     connection.on('TaskChanged', handleTaskChanged);
@@ -88,7 +93,7 @@ export function TaskRealtimeProvider({ children }) {
   }, [user]);
 
   return (
-    <TaskRealtimeContext.Provider value={TASK_STATUS_UPDATED_EVENT}>
+    <TaskRealtimeContext.Provider value={TASK_CHANGED_EVENT}>
       {children}
     </TaskRealtimeContext.Provider>
   );

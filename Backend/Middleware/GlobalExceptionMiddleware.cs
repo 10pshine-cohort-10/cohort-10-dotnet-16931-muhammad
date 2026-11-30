@@ -1,5 +1,6 @@
 ﻿
 using Microsoft.EntityFrameworkCore;
+using TaskManagement.API.Exceptions;
 
 namespace TaskManagement.API.Middleware;
 
@@ -29,10 +30,14 @@ public class GlobalExceptionMiddleware
         catch (Exception ex)
         {
             var traceId = context.TraceIdentifier;
+            var validationErrors = ex is CsvValidationException csvValidation
+                ? csvValidation.Errors
+                : null;
 
             var status = ex switch
             {
                 KeyNotFoundException => (StatusCodes.Status404NotFound, "The requested resource was not found."),
+                ForbiddenAccessException => (StatusCodes.Status403Forbidden, "You do not have permission to perform this action."),
                 UnauthorizedAccessException => (StatusCodes.Status401Unauthorized, "Authentication is required."),
                 ArgumentException or FormatException => (StatusCodes.Status400BadRequest, "The request is invalid."),
                 InvalidOperationException or DbUpdateException => (StatusCodes.Status409Conflict, "The request could not be completed."),
@@ -57,7 +62,7 @@ public class GlobalExceptionMiddleware
             context.Response.StatusCode = status.Item1;
 
             await context.Response.WriteAsJsonAsync(
-                new ApiErrorResponse(status.Item1, status.Item2, traceId),
+                new ApiErrorResponse(status.Item1, status.Item2, traceId, validationErrors),
                 context.RequestAborted);
         }
     }

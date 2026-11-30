@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Http.Features;
 using Microsoft.Extensions.Logging;
 using Moq;
 using TaskManagement.API.Middleware;
+using TaskManagement.API.Exceptions;
 using Xunit;
 
 namespace TaskManagement.Tests;
@@ -41,6 +42,7 @@ public class GlobalExceptionMiddlewareTests
 
     [Theory]
     [InlineData(typeof(KeyNotFoundException), 404)]
+    [InlineData(typeof(ForbiddenAccessException), 403)]
     [InlineData(typeof(UnauthorizedAccessException), 401)]
     [InlineData(typeof(ArgumentException), 400)]
     public async Task InvokeAsync_ShouldMapKnownExceptions(Type exceptionType, int expectedStatus)

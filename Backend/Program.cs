@@ -115,7 +115,10 @@ try
 
     // 8. Map Controllers and SignalR Hub
     app.MapControllers();
-    app.MapHub<TaskHub>("/hubs/tasks");
+    app.MapHub<TaskHub>("/hubs/tasks", options =>
+    {
+        options.CloseOnAuthenticationExpiration = true;
+    });
 
     app.Run();
 }

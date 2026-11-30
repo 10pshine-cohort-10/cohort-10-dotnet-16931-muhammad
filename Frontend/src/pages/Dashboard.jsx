@@ -7,7 +7,7 @@ import { PriorityTag, StatusLozenge } from '../components/Lozenge.jsx';
 import TaskModal from '../components/TaskModal.jsx';
 import UserAvatar from '../components/UserAvatar.jsx';
 import TaskForm from './TaskForm.jsx';
-import { useTaskStatusUpdates } from '../realtime/TaskRealtimeProvider.jsx';
+import { useTaskChanges } from '../realtime/TaskRealtimeProvider.jsx';
 
 const cards = [
   { key: 'pending', label: 'Pending', status: 'Pending' },
@@ -17,7 +17,7 @@ const cards = [
 
 export default function Dashboard() {
   const { user, isAdmin } = useAuth();
-  const taskStatusUpdatedEvent = useTaskStatusUpdates();
+  const taskChangedEvent = useTaskChanges();
   const navigate = useNavigate();
   const [data, setData] = useState(null);
   const [error, setError] = useState('');
@@ -27,7 +27,22 @@ export default function Dashboard() {
   const [refreshKey, setRefreshKey] = useState(0);
 
   useEffect(() => {
-    dashboardApi.summary().then(setData).catch((e) => setError(e.message));
+    let cancelled = false;
+
+    dashboardApi.summary()
+      .then((result) => {
+        if (!cancelled) {
+          setData(result);
+          setError('');
+        }
+      })
+      .catch((e) => {
+        if (!cancelled) setError(e.message);
+      });
+
+    return () => {
+      cancelled = true;
+    };
   }, [refreshKey]);
 
   useEffect(() => {
@@ -35,7 +50,10 @@ export default function Dashboard() {
 
     tasksApi.list({ page: 1, pageSize: 5 })
       .then((result) => {
-        if (!cancelled) setTasks(result.items);
+        if (!cancelled) {
+          setTasks(result.items);
+          setTasksError('');
+        }
       })
       .catch((e) => {
         if (!cancelled) setTasksError(e.message);
@@ -48,9 +66,9 @@ export default function Dashboard() {
 
   useEffect(() => {
     const refreshDashboard = () => setRefreshKey((key) => key + 1);
-    window.addEventListener(taskStatusUpdatedEvent, refreshDashboard);
-    return () => window.removeEventListener(taskStatusUpdatedEvent, refreshDashboard);
-  }, [taskStatusUpdatedEvent]);
+    window.addEventListener(taskChangedEvent, refreshDashboard);
+    return () => window.removeEventListener(taskChangedEvent, refreshDashboard);
+  }, [taskChangedEvent]);
 
   return (
     <>

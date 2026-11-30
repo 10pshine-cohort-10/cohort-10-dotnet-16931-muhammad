@@ -35,7 +35,7 @@ public class TasksController(ITaskService tasks) : ControllerBase
             return BadRequest(new { message = "The CSV file cannot exceed 5 MB." });
 
         await using var stream = file.OpenReadStream();
-        var importedCount = await tasks.ImportCsvAsync(stream, User.ToCurrentUser());
+        var importedCount = await tasks.ImportCsvAsync(stream, User.ToCurrentUser(), HttpContext.RequestAborted);
         return Ok(new { importedCount });
     }
 

@@ -4,6 +4,7 @@ using Microsoft.Extensions.Logging;
 using Moq;
 using TaskManagement.API.Data;
 using TaskManagement.API.Entities;
+using TaskManagement.API.Exceptions;
 using TaskManagement.API.Extensions;
 using TaskManagement.API.Services;
 using Xunit;
@@ -20,7 +21,7 @@ public class TaskCsvTests
         db.Tasks.Add(new TaskItem
         {
             Id = 1,
-            Title = "Task, one",
+            Title = "=Task, one",
             Description = "Description with \"quotes\"",
             Status = TaskItemStatus.InProgress,
             Priority = TaskPriority.High,
@@ -35,7 +36,7 @@ public class TaskCsvTests
         var csv = Encoding.UTF8.GetString(await service.ExportCsvAsync(new CurrentUser(user.Id, false)));
 
         Assert.Contains("Title,Description,Status,Priority,DueDate,CategoryId,AssignedToId", csv);
-        Assert.Contains("\"Task, one\",\"Description with \"\"quotes\"\"\",InProgress,High,", csv);
+        Assert.Contains("\"'=Task, one\",\"Description with \"\"quotes\"\"\",InProgress,High,", csv);
     }
 
     [Fact]
@@ -74,11 +75,26 @@ public class TaskCsvTests
                            "Valid task,,Pending,Medium,,,\n" +
                            "Invalid task,,NotAStatus,Medium,,,\n";
 
-        await Assert.ThrowsAsync<ArgumentException>(() => service.ImportCsvAsync(
+        await Assert.ThrowsAsync<CsvValidationException>(() => service.ImportCsvAsync(
             new MemoryStream(Encoding.UTF8.GetBytes(csv)),
             new CurrentUser(user.Id, false)));
 
         Assert.Empty(db.Tasks);
+    }
+
+    [Fact]
+    public async Task ImportCsvAsync_ShouldRejectUnterminatedQuotedField()
+    {
+        await using var db = CreateDatabase();
+        AddUser(db, 1, "owner@test.com");
+        await db.SaveChangesAsync();
+        var service = new TaskService(db, Mock.Of<ILogger<TaskService>>());
+        const string csv = "Title,Description,Status,Priority,DueDate,CategoryId,AssignedToId\n" +
+                           "\"Unclosed task,Description,Pending,Medium,,,\n";
+
+        await Assert.ThrowsAsync<ArgumentException>(() => service.ImportCsvAsync(
+            new MemoryStream(Encoding.UTF8.GetBytes(csv)),
+            new CurrentUser(1, false)));
     }
 
     private static AppDbContext CreateDatabase()

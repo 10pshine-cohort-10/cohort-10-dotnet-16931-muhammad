@@ -107,14 +107,8 @@ namespace Backend.Migrations
         /// <inheritdoc />
         protected override void Down(MigrationBuilder migrationBuilder)
         {
-            migrationBuilder.InsertData(
-                table: "Roles",
-                columns: new[] { "Id", "Name" },
-                values: new object[,]
-                {
-                    { 1, "Admin" },
-                    { 2, "User" }
-                });
+            migrationBuilder.DropTable(name: "Tasks");
+            migrationBuilder.DropTable(name: "Categories");
         }
     }
 }

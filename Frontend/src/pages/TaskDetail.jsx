@@ -7,7 +7,7 @@ import { PriorityTag, StatusLozenge } from '../components/Lozenge.jsx';
 import ConfirmModal from '../components/ConfirmModal.jsx';
 import TaskModal from '../components/TaskModal.jsx';
 import TaskForm from './TaskForm.jsx';
-import { useTaskStatusUpdates } from '../realtime/TaskRealtimeProvider.jsx';
+import { useTaskChanges } from '../realtime/TaskRealtimeProvider.jsx';
 
 export default function TaskDetail({
   id: modalId,
@@ -19,7 +19,7 @@ export default function TaskDetail({
 }) {
   const params = useParams();
   const id = modalId || params.id;
-  const taskStatusUpdatedEvent = useTaskStatusUpdates();
+  const taskChangedEvent = useTaskChanges();
   const navigate = useNavigate();
 
   const [task, setTask] = useState(null);
@@ -63,19 +63,20 @@ export default function TaskDetail({
   useEffect(() => {
     const handleTaskStatusUpdated = (event) => {
       const update = event.detail;
+      if (update.action !== 'status-updated' && update.action !== 'updated') return;
       if (String(update.taskId) !== String(id)) return;
 
       setTask((current) => current && ({
         ...current,
-        status: update.status,
+        ...(update.status ? { status: update.status } : {}),
         title: update.title || current.title,
         updatedAt: update.updatedAt || current.updatedAt,
       }));
     };
 
-    window.addEventListener(taskStatusUpdatedEvent, handleTaskStatusUpdated);
-    return () => window.removeEventListener(taskStatusUpdatedEvent, handleTaskStatusUpdated);
-  }, [id, taskStatusUpdatedEvent]);
+    window.addEventListener(taskChangedEvent, handleTaskStatusUpdated);
+    return () => window.removeEventListener(taskChangedEvent, handleTaskStatusUpdated);
+  }, [id, taskChangedEvent]);
 
   // Sync editing mode
   useEffect(() => {

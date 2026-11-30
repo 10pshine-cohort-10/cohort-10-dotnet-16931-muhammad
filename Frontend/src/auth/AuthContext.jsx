@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useState } from 'react';
-import { authApi, decodeJwt, normalizeUser, session } from '../api/client.js';
+import { authApi, decodeJwt, normalizeUser, session, SESSION_STORAGE_EVENT } from '../api/client.js';
 
 const AuthContext = createContext(null);
 export const useAuth = () => useContext(AuthContext);
@@ -10,7 +10,7 @@ function restoreUser() {
   if (!token) return null;
   const { exp } = decodeJwt(token);
   if (exp && exp * 1000 < Date.now()) {
-    session.clear();
+    session.clear(token);
     return null;
   }
   return session.user();
@@ -19,25 +19,34 @@ function restoreUser() {
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(restoreUser);
 
-  const clearSession = useCallback(() => {
-    session.clear();
-    setUser(null);
+  const clearSession = useCallback((expectedToken) => {
+    if (session.clear(expectedToken)) setUser(null);
   }, []);
 
-  // Calls POST /auth/logout, then always clears the local session.
+  // Calls POST /auth/logout and clears only the session that initiated it.
   const logout = useCallback(async () => {
+    const token = session.token();
     try {
       await authApi.logout();
     } catch {
       /* the token may already be invalid; log out locally anyway */
     }
-    clearSession();
+    if (session.token() === token) clearSession(token);
   }, [clearSession]);
 
-  // Any API call that comes back 401 clears the session.
+  // Only expire the session used by the request that received the 401.
   useEffect(() => {
-    window.addEventListener('auth:expired', clearSession);
-    return () => window.removeEventListener('auth:expired', clearSession);
+    const handleExpiredSession = (event) => {
+      const expiredToken = event.detail?.token;
+      if (expiredToken && session.token() === expiredToken) clearSession(expiredToken);
+    };
+    const handleStorageChange = () => setUser(session.user());
+    window.addEventListener('auth:expired', handleExpiredSession);
+    window.addEventListener(SESSION_STORAGE_EVENT, handleStorageChange);
+    return () => {
+      window.removeEventListener('auth:expired', handleExpiredSession);
+      window.removeEventListener(SESSION_STORAGE_EVENT, handleStorageChange);
+    };
   }, [clearSession]);
 
   const finishAuth = (res) => {

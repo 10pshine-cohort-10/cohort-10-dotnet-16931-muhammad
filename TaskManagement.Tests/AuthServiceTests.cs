@@ -125,6 +125,7 @@ public class AuthServiceTests
             Password = registerDto.Password
         });
 
+        Assert.NotNull(result);
         Assert.Equal(registerDto.Email, result.Email);
         Assert.Equal("fake-jwt-token-for-testing", result.Token);
         Assert.Equal("User", result.Role);
