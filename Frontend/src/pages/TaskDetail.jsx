@@ -1,5 +1,5 @@
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { tasksApi } from '../api/client.js';
 import { STATUSES, fmtDate } from '../constants.js';
@@ -28,10 +28,13 @@ export default function TaskDetail({
   const [editing, setEditing] = useState(startEditing);
   const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
   const [deleteBusy, setDeleteBusy] = useState(false);
+  const [statusUpdate, setStatusUpdate] = useState(null);
+  const taskRequestId = useRef(0);
 
   // Load task data
   useEffect(() => {
     let cancelled = false;
+    const requestId = ++taskRequestId.current;
 
     setLoading(true);
     setTask(null);
@@ -40,17 +43,17 @@ export default function TaskDetail({
     tasksApi
       .get(id)
       .then((data) => {
-        if (!cancelled) {
+        if (!cancelled && requestId === taskRequestId.current) {
           setTask(data);
         }
       })
       .catch((err) => {
-        if (!cancelled) {
+        if (!cancelled && requestId === taskRequestId.current) {
           setError(err.message);
         }
       })
       .finally(() => {
-        if (!cancelled) {
+        if (!cancelled && requestId === taskRequestId.current) {
           setLoading(false);
         }
       });
@@ -61,21 +64,37 @@ export default function TaskDetail({
   }, [id]);
 
   useEffect(() => {
-    const handleTaskStatusUpdated = (event) => {
+    let cancelled = false;
+    const handleTaskChanged = (event) => {
       const update = event.detail;
       if (update.action !== 'status-updated' && update.action !== 'updated') return;
       if (String(update.taskId) !== String(id)) return;
 
-      setTask((current) => current && ({
-        ...current,
-        ...(update.status ? { status: update.status } : {}),
-        title: update.title || current.title,
-        updatedAt: update.updatedAt || current.updatedAt,
-      }));
+      if (update.action === 'status-updated') {
+        setStatusUpdate({ taskId: update.taskId, status: update.status });
+      }
+
+      const requestId = ++taskRequestId.current;
+      tasksApi.get(id)
+        .then((data) => {
+          if (!cancelled && requestId === taskRequestId.current) {
+            setTask(data);
+            setError('');
+          }
+        })
+        .catch((err) => {
+          if (!cancelled && requestId === taskRequestId.current) setError(err.message);
+        })
+        .finally(() => {
+          if (!cancelled && requestId === taskRequestId.current) setLoading(false);
+        });
     };
 
-    window.addEventListener(taskChangedEvent, handleTaskStatusUpdated);
-    return () => window.removeEventListener(taskChangedEvent, handleTaskStatusUpdated);
+    window.addEventListener(taskChangedEvent, handleTaskChanged);
+    return () => {
+      cancelled = true;
+      window.removeEventListener(taskChangedEvent, handleTaskChanged);
+    };
   }, [id, taskChangedEvent]);
 
   // Sync editing mode
@@ -163,6 +182,7 @@ export default function TaskDetail({
       key={task.id}
       taskId={id}
       initialTask={task}
+      statusUpdate={statusUpdate}
       modalContent
       onCancel={closeModal}
       onSaved={(saved) => {

@@ -65,9 +65,8 @@ export function TaskRealtimeProvider({ children }) {
       if (error) console.warn('Task updates disconnected; attempting to reconnect.', error);
     });
     connection.onclose((error) => {
-      if (!error) return;
-      console.error('Task updates connection closed; retrying.', error);
-      scheduleRetry();
+      if (error) console.error('Task updates connection closed; retrying.', error);
+      if (active) scheduleRetry();
     });
 
     const start = async () => {

@@ -9,9 +9,17 @@ namespace TaskManagement.API.Controllers;
 [ApiController]
 [Authorize]
 [Route("api/dashboard")]
-public class DashboardController(ITaskService tasks) : ControllerBase
+public class DashboardController : ControllerBase
 {
+    private readonly ITaskService _tasks;
+
+    public DashboardController(ITaskService tasks)
+    {
+        ArgumentNullException.ThrowIfNull(tasks);
+        _tasks = tasks;
+    }
+
     [HttpGet("summary")]
     public async Task<ActionResult<DashboardDto>> Summary() =>
-        Ok(await tasks.GetDashboardAsync(User.ToCurrentUser()));
+        Ok(await _tasks.GetDashboardAsync(User.ToCurrentUser()));
 }

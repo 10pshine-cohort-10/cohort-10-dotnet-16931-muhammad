@@ -6,8 +6,10 @@ namespace TaskManagement.API.Data;
 
 public static class DbSeeder
 {
-    public static async Task SeedAdminAsync(AppDbContext context)
+    public static async Task SeedAdminAsync(AppDbContext context, string? adminPassword)
     {
+        ArgumentNullException.ThrowIfNull(context);
+
         // 1. Ensure Roles exist
         if (!await context.Roles.AnyAsync())
         {
@@ -24,12 +26,14 @@ public static class DbSeeder
 
         if (adminUser == null)
         {
-            // Create the admin if they don't exist
+            if (string.IsNullOrWhiteSpace(adminPassword))
+                throw new InvalidOperationException("Admin password provisioning is required when creating the administrator.");
+
             adminUser = new User
             {
                 FullName = "System Administrator",
                 Email = adminEmail,
-                PasswordHash = PasswordHasher.Hash("Admin@123"),
+                PasswordHash = PasswordHasher.Hash(adminPassword),
                 RoleId = adminRole.Id,
                 CreatedAt = DateTime.UtcNow
             };
@@ -38,8 +42,6 @@ public static class DbSeeder
         }
         else
         {
-            // FORCE UPDATE: Ensure the password is always exactly "Admin@123"
-            adminUser.PasswordHash = PasswordHasher.Hash("Admin@123");
             adminUser.RoleId = adminRole.Id; // Ensure they are Admin
             await context.SaveChangesAsync();
         }

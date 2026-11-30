@@ -13,7 +13,11 @@ public class AuthController : ControllerBase
 {
     private readonly IAuthService _auth;
 
-    public AuthController(IAuthService auth) => _auth = auth;
+    public AuthController(IAuthService auth)
+    {
+        ArgumentNullException.ThrowIfNull(auth);
+        _auth = auth;
+    }
 
     [HttpPost("register")]
     [AllowAnonymous]

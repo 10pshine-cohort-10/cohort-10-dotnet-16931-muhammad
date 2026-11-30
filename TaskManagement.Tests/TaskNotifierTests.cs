@@ -59,6 +59,31 @@ public class TaskNotifierTests
         Assert.Null(exception);
     }
 
+    [Fact]
+    public async Task NotifyRemovedAsync_ShouldSendMetadataFreeRemovalToFormerAssignee()
+    {
+        var hub = new Mock<IHubContext<TaskHub>>();
+        var clients = new Mock<IHubClients>();
+        var clientProxy = new Mock<IClientProxy>();
+        hub.SetupGet(x => x.Clients).Returns(clients.Object);
+        clients.Setup(x => x.Group("user-8")).Returns(clientProxy.Object);
+        clientProxy.Setup(x => x.SendCoreAsync(
+                "TaskChanged",
+                It.IsAny<object?[]>(),
+                It.IsAny<CancellationToken>()))
+            .Returns(global::System.Threading.Tasks.Task.CompletedTask);
+        var notifier = new TaskNotifier(hub.Object, Mock.Of<ILogger<TaskNotifier>>());
+
+        await notifier.NotifyRemovedAsync(8, 10);
+
+        clientProxy.Verify(x => x.SendCoreAsync(
+            "TaskChanged",
+            It.Is<object?[]>(args => args.Length == 1 &&
+                args[0]!.ToString()!.Contains("removed") &&
+                args[0]!.ToString()!.Contains("10")),
+            It.IsAny<CancellationToken>()), Times.Once);
+    }
+
     private static TaskDto CreateTask(int id, int creatorId, int? assignedToId) =>
         new(id, "Task", null, TaskItemStatus.InProgress, TaskPriority.Medium, null,
             null, null, creatorId, "Creator", assignedToId, "Assignee",

@@ -50,7 +50,7 @@ export function AuthProvider({ children }) {
   }, [clearSession]);
 
   const finishAuth = (res) => {
-    const token = res.token ?? res.accessToken ?? res.jwt;
+    const token = res?.token ?? res?.accessToken ?? res?.jwt;
     if (!token) throw new Error('The server did not return a token.');
     const next = normalizeUser(res, token);
     session.save(token, next);

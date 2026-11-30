@@ -11,7 +11,7 @@ var builder = WebApplication.CreateBuilder(args);
 
 // 1. Serilog Configuration
 Log.Logger = new LoggerConfiguration()
-    .WriteTo.Console()
+    .WriteTo.Async(a => a.Console())
     .WriteTo.Async(a => a.File(
         "Logs/log-.txt",
         rollingInterval: RollingInterval.Day))
@@ -92,7 +92,9 @@ try
         var dbContext = scope.ServiceProvider
             .GetRequiredService<AppDbContext>();
 
-        await DbSeeder.SeedAdminAsync(dbContext);
+        await DbSeeder.SeedAdminAsync(
+            dbContext,
+            builder.Configuration["Admin:Password"] ?? Environment.GetEnvironmentVariable("ADMIN_PASSWORD"));
     }
 
     // 7. Middleware Pipeline

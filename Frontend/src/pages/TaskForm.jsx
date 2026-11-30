@@ -17,7 +17,7 @@ const formFromTask = (task) => ({
   assignedToId: task.assignedToId ?? '',
 });
 
-export default function TaskForm({ taskId, initialTask, modalContent = false, onCancel, onSaved }) {
+export default function TaskForm({ taskId, initialTask, statusUpdate, modalContent = false, onCancel, onSaved }) {
   const params = useParams();
   const id = taskId || params.id; // present when editing
   const navigate = useNavigate();
@@ -67,9 +67,9 @@ export default function TaskForm({ taskId, initialTask, modalContent = false, on
   }, [id, initialTask?.id, loadAttempt, loadedTaskId]);
 
   useEffect(() => {
-    if (!hasInitialTask) return;
-    setForm((current) => ({ ...current, status: initialTask.status }));
-  }, [id, initialTask?.id, initialTask?.status]);
+    if (!statusUpdate || String(statusUpdate.taskId) !== String(id)) return;
+    setForm((current) => ({ ...current, status: statusUpdate.status }));
+  }, [id, statusUpdate]);
 
   const set = (k) => (e) => setForm((current) => ({ ...current, [k]: e.target.value }));
   const errorsFor = (f) =>

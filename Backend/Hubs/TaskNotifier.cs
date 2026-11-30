@@ -41,4 +41,17 @@ public class TaskNotifier
             _log.LogWarning(ex, "Failed to publish SignalR event {Action} for task {TaskId}", action, task.Id);
         }
     }
+
+    public async Task NotifyRemovedAsync(int previousAssigneeId, int taskId)
+    {
+        try
+        {
+            await _hub.Clients.Group($"user-{previousAssigneeId}")
+                .SendAsync("TaskChanged", new { action = "removed", taskId });
+        }
+        catch (Exception ex)
+        {
+            _log.LogWarning(ex, "Failed to publish task removal for task {TaskId}", taskId);
+        }
+    }
 }

@@ -12,8 +12,21 @@ using TaskManagement.API.Interfaces;
 
 namespace TaskManagement.API.Services;
 
-public class TaskService(AppDbContext db, ILogger<TaskService> log, TaskNotifier? notifier = null) : ITaskService
+public class TaskService : ITaskService
 {
+    private readonly AppDbContext db;
+    private readonly ILogger<TaskService> log;
+    private readonly TaskNotifier? notifier;
+
+    public TaskService(AppDbContext db, ILogger<TaskService> log, TaskNotifier? notifier = null)
+    {
+        ArgumentNullException.ThrowIfNull(db);
+        ArgumentNullException.ThrowIfNull(log);
+        this.db = db;
+        this.log = log;
+        this.notifier = notifier;
+    }
+
     private static readonly Expression<Func<TaskItem, TaskDto>> ToDto = t => new TaskDto(
         t.Id, t.Title, t.Description, t.Status, t.Priority, t.DueDate,
         t.CategoryId, t.Category != null ? t.Category.Name : null,
@@ -27,6 +40,7 @@ public class TaskService(AppDbContext db, ILogger<TaskService> log, TaskNotifier
 
     public async Task<PagedResult<TaskDto>> GetAsync(TaskQuery q, CurrentUser me)
     {
+        ArgumentNullException.ThrowIfNull(q);
         var query = Visible(me).AsNoTracking();
 
         if (!string.IsNullOrWhiteSpace(q.Search))
@@ -42,8 +56,11 @@ public class TaskService(AppDbContext db, ILogger<TaskService> log, TaskNotifier
         var page = Math.Max(q.Page, 1);
         var size = Math.Clamp(q.PageSize, 1, 100);
         var total = await query.CountAsync();
-        var items = await query.OrderByDescending(t => t.UpdatedAt).ThenByDescending(t => t.Id)
-            .Skip((page - 1) * size).Take(size).Select(ToDto).ToListAsync();
+        var offset = ((long)page - 1) * size;
+        var items = offset >= total
+            ? []
+            : await query.OrderByDescending(t => t.UpdatedAt).ThenByDescending(t => t.Id)
+                .Skip(checked((int)offset)).Take(size).Select(ToDto).ToListAsync();
 
         return new PagedResult<TaskDto>(items, total, page, size);
     }
@@ -54,6 +71,8 @@ public class TaskService(AppDbContext db, ILogger<TaskService> log, TaskNotifier
 
     public async Task<TaskDto> CreateAsync(TaskUpsertDto dto, CurrentUser me)
     {
+        ArgumentNullException.ThrowIfNull(dto);
+        ValidateTitle(dto.Title);
         await ValidateReferencesAsync(dto);
         var now = DateTime.UtcNow;
         var task = new TaskItem
@@ -79,7 +98,10 @@ public class TaskService(AppDbContext db, ILogger<TaskService> log, TaskNotifier
 
     public async Task<TaskDto> UpdateAsync(int id, TaskUpsertDto dto, CurrentUser me)
     {
+        ArgumentNullException.ThrowIfNull(dto);
+        ValidateTitle(dto.Title);
         var task = await FindEditableAsync(id, me);
+        var previousAssignedToId = task.AssignedToId;
         await ValidateReferencesAsync(dto);
 
         task.Title = dto.Title.Trim();
@@ -93,7 +115,9 @@ public class TaskService(AppDbContext db, ILogger<TaskService> log, TaskNotifier
 
         await db.SaveChangesAsync();
         log.LogInformation("Task {TaskId} updated by user {UserId}", id, me.Id);
-        var updated = await GetCommittedTaskAsync(id);
+        var updated = ToCommittedDto(task);
+        if (previousAssignedToId.HasValue && previousAssignedToId != task.AssignedToId)
+            await NotifyRemovalAsync(previousAssignedToId.Value, task.Id);
         await NotifyAsync(updated, "updated");
         return updated;
     }
@@ -105,7 +129,7 @@ public class TaskService(AppDbContext db, ILogger<TaskService> log, TaskNotifier
         task.UpdatedAt = DateTime.UtcNow;
         await db.SaveChangesAsync();
         log.LogInformation("Task {TaskId} moved to {Status} by user {UserId}", id, status, me.Id);
-        var updated = await GetCommittedTaskAsync(id);
+        var updated = ToCommittedDto(task);
         await NotifyAsync(updated, "status-updated");
         return updated;
     }
@@ -270,6 +294,12 @@ public class TaskService(AppDbContext db, ILogger<TaskService> log, TaskNotifier
         {
             db.Tasks.AddRange(imported.Select(item => item.Task));
             await db.SaveChangesAsync();
+
+            foreach (var item in imported)
+            {
+                var importedDto = await GetCommittedTaskAsync(item.Task.Id);
+                await NotifyAsync(importedDto, "created");
+            }
         }
 
         log.LogInformation("Imported {TaskCount} tasks for user {UserId}", imported.Count, me.Id);
@@ -387,17 +417,38 @@ public class TaskService(AppDbContext db, ILogger<TaskService> log, TaskNotifier
     }
 
     private async Task<TaskItem> FindEditableAsync(int id, CurrentUser me) =>
-        await Visible(me).FirstOrDefaultAsync(t => t.Id == id)
+        await Visible(me).Include(t => t.Category).Include(t => t.CreatedBy).Include(t => t.AssignedTo)
+            .FirstOrDefaultAsync(t => t.Id == id)
         ?? throw new KeyNotFoundException("Task not found.");
+
+    private static TaskDto ToCommittedDto(TaskItem task) => new(
+        task.Id, task.Title, task.Description, task.Status, task.Priority, task.DueDate,
+        task.CategoryId, task.Category?.Name, task.CreatedById, task.CreatedBy.FullName,
+        task.AssignedToId, task.AssignedTo?.FullName, task.CreatedAt, task.UpdatedAt);
 
     private async Task<TaskDto> GetCommittedTaskAsync(int id) =>
         await db.Tasks.AsNoTracking().Where(task => task.Id == id).Select(ToDto).SingleAsync();
 
+    private async Task NotifyRemovalAsync(int previousAssigneeId, int taskId)
+    {
+        if (notifier is null)
+            return;
+
+        await notifier.NotifyRemovedAsync(previousAssigneeId, taskId);
+    }
+
     private async Task ValidateReferencesAsync(TaskUpsertDto dto)
     {
+        ArgumentNullException.ThrowIfNull(dto);
         if (dto.CategoryId.HasValue && !await db.Categories.AnyAsync(c => c.Id == dto.CategoryId))
             throw new ArgumentException("The selected category does not exist.");
         if (dto.AssignedToId.HasValue && !await db.Users.AnyAsync(u => u.Id == dto.AssignedToId))
             throw new ArgumentException("The selected user does not exist.");
+    }
+
+    private static void ValidateTitle(string? title)
+    {
+        if (string.IsNullOrWhiteSpace(title))
+            throw new ArgumentException("The title is required.", nameof(title));
     }
 }

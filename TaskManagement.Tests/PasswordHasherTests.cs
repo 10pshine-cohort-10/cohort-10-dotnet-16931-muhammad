@@ -1,4 +1,6 @@
 using TaskManagement.API.Helpers;
+using System.Security.Cryptography;
+using System.Text;
 using Xunit;
 
 namespace TaskManagement.Tests;
@@ -40,5 +42,15 @@ public class PasswordHasherTests
     public void Verify_ShouldThrow_WhenHashIsNull()
     {
         Assert.Throws<ArgumentNullException>(() => PasswordHasher.Verify("password", null!));
+    }
+
+    [Fact]
+    public void Verify_ShouldSupportLegacySha256Hashes()
+    {
+        var legacyHash = Convert.ToBase64String(SHA256.HashData(
+            Encoding.UTF8.GetBytes("Password123!SALT_KEY_CHANGE_ME")));
+
+        Assert.True(PasswordHasher.Verify("Password123!", legacyHash));
+        Assert.False(PasswordHasher.Verify("WrongPassword", legacyHash));
     }
 }
