@@ -1,0 +1,364 @@
+﻿using System.Globalization;
+using System.Linq.Expressions;
+using System.Text;
+using Microsoft.EntityFrameworkCore;
+using TaskManagement.API.Data;
+using TaskManagement.API.DTOs;
+using TaskManagement.API.Entities;
+using TaskManagement.API.Extensions;
+using TaskManagement.API.Hubs;
+using TaskManagement.API.Interfaces;
+
+namespace TaskManagement.API.Services;
+
+public class TaskService(AppDbContext db, ILogger<TaskService> log, TaskNotifier? notifier = null) : ITaskService
+{
+    private static readonly Expression<Func<TaskItem, TaskDto>> ToDto = t => new TaskDto(
+        t.Id, t.Title, t.Description, t.Status, t.Priority, t.DueDate,
+        t.CategoryId, t.Category != null ? t.Category.Name : null,
+        t.CreatedById, t.CreatedBy.FullName,
+        t.AssignedToId, t.AssignedTo != null ? t.AssignedTo.FullName : null,
+        t.CreatedAt, t.UpdatedAt);
+
+    // Admins see everything; others see tasks they created or are assigned to.
+    private IQueryable<TaskItem> Visible(CurrentUser me) =>
+        db.Tasks.Where(t => me.IsAdmin || t.CreatedById == me.Id || t.AssignedToId == me.Id);
+
+    public async Task<PagedResult<TaskDto>> GetAsync(TaskQuery q, CurrentUser me)
+    {
+        var query = Visible(me).AsNoTracking();
+
+        if (!string.IsNullOrWhiteSpace(q.Search))
+        {
+            var s = q.Search.Trim();
+            query = query.Where(t => t.Title.Contains(s) || (t.Description != null && t.Description.Contains(s)));
+        }
+        if (q.Status.HasValue) query = query.Where(t => t.Status == q.Status);
+        if (q.Priority.HasValue) query = query.Where(t => t.Priority == q.Priority);
+        if (q.CategoryId.HasValue) query = query.Where(t => t.CategoryId == q.CategoryId);
+        if (q.AssignedToId.HasValue) query = query.Where(t => t.AssignedToId == q.AssignedToId);
+
+        var page = Math.Max(q.Page, 1);
+        var size = Math.Clamp(q.PageSize, 1, 100);
+        var total = await query.CountAsync();
+        var items = await query.OrderByDescending(t => t.UpdatedAt)
+            .Skip((page - 1) * size).Take(size).Select(ToDto).ToListAsync();
+
+        return new PagedResult<TaskDto>(items, total, page, size);
+    }
+
+    public async Task<TaskDto> GetByIdAsync(int id, CurrentUser me) =>
+        await Visible(me).AsNoTracking().Where(t => t.Id == id).Select(ToDto).FirstOrDefaultAsync()
+        ?? throw new KeyNotFoundException("Task not found.");
+
+    public async Task<TaskDto> CreateAsync(TaskUpsertDto dto, CurrentUser me)
+    {
+        await ValidateReferencesAsync(dto);
+        var now = DateTime.UtcNow;
+        var task = new TaskItem
+        {
+            Title = dto.Title.Trim(),
+            Description = dto.Description?.Trim(),
+            Status = dto.Status,
+            Priority = dto.Priority,
+            DueDate = dto.DueDate,
+            CategoryId = dto.CategoryId,
+            AssignedToId = dto.AssignedToId,
+            CreatedById = me.Id,
+            CreatedAt = now,
+            UpdatedAt = now
+        };
+        db.Tasks.Add(task);
+        await db.SaveChangesAsync();
+        log.LogInformation("Task {TaskId} created by user {UserId}", task.Id, me.Id);
+        var created = await GetByIdAsync(task.Id, me);
+        await NotifyAsync(created, "created");
+        return created;
+    }
+
+    public async Task<TaskDto> UpdateAsync(int id, TaskUpsertDto dto, CurrentUser me)
+    {
+        var task = await FindEditableAsync(id, me);
+        await ValidateReferencesAsync(dto);
+
+        task.Title = dto.Title.Trim();
+        task.Description = dto.Description?.Trim();
+        task.Status = dto.Status;
+        task.Priority = dto.Priority;
+        task.DueDate = dto.DueDate;
+        task.CategoryId = dto.CategoryId;
+        task.AssignedToId = dto.AssignedToId;
+        task.UpdatedAt = DateTime.UtcNow;
+
+        await db.SaveChangesAsync();
+        log.LogInformation("Task {TaskId} updated by user {UserId}", id, me.Id);
+        var updated = await GetByIdAsync(id, me);
+        await NotifyAsync(updated, "updated");
+        return updated;
+    }
+
+    public async Task<TaskDto> UpdateStatusAsync(int id, TaskItemStatus status, CurrentUser me)
+    {
+        var task = await FindEditableAsync(id, me);
+        task.Status = status;
+        task.UpdatedAt = DateTime.UtcNow;
+        await db.SaveChangesAsync();
+        log.LogInformation("Task {TaskId} moved to {Status} by user {UserId}", id, status, me.Id);
+        var updated = await GetByIdAsync(id, me);
+        await NotifyAsync(updated, "status-updated");
+        return updated;
+    }
+
+    public async Task DeleteAsync(int id, CurrentUser me)
+    {
+        var task = await FindEditableAsync(id, me);
+        var deleted = await GetByIdAsync(id, me);
+        if (!me.IsAdmin && task.CreatedById != me.Id)
+        {
+            log.LogWarning("User {UserId} tried to delete task {TaskId} they did not create", me.Id, id);
+            throw new UnauthorizedAccessException("Only the creator or an admin can delete this task.");
+        }
+        db.Tasks.Remove(task);
+        await db.SaveChangesAsync();
+        log.LogInformation("Task {TaskId} deleted by user {UserId}", id, me.Id);
+        await NotifyAsync(deleted, "deleted");
+    }
+
+    public async Task<DashboardDto> GetDashboardAsync(CurrentUser me)
+    {
+        var counts = await Visible(me).AsNoTracking()
+            .GroupBy(t => t.Status).Select(g => new { Status = g.Key, Count = g.Count() }).ToListAsync();
+
+        int Of(TaskItemStatus s) => counts.FirstOrDefault(c => c.Status == s)?.Count ?? 0;
+        return new DashboardDto(Of(TaskItemStatus.Pending), Of(TaskItemStatus.InProgress),
+            Of(TaskItemStatus.Completed), counts.Sum(c => c.Count));
+    }
+
+    public async Task<byte[]> ExportCsvAsync(CurrentUser me)
+    {
+        var tasks = await Visible(me).AsNoTracking()
+            .OrderBy(t => t.Id)
+            .Select(t => new
+            {
+                t.Title,
+                t.Description,
+                t.Status,
+                t.Priority,
+                t.DueDate,
+                t.CategoryId,
+                t.AssignedToId
+            })
+            .ToListAsync();
+
+        var csv = new StringBuilder();
+        AppendCsvRow(csv, "Title", "Description", "Status", "Priority", "DueDate", "CategoryId", "AssignedToId");
+
+        foreach (var task in tasks)
+        {
+            AppendCsvRow(csv,
+                task.Title,
+                task.Description,
+                task.Status.ToString(),
+                task.Priority.ToString(),
+                task.DueDate?.ToString("O", CultureInfo.InvariantCulture),
+                task.CategoryId?.ToString(CultureInfo.InvariantCulture),
+                task.AssignedToId?.ToString(CultureInfo.InvariantCulture));
+        }
+
+        return new UTF8Encoding(encoderShouldEmitUTF8Identifier: true).GetBytes(csv.ToString());
+    }
+
+    public async Task<int> ImportCsvAsync(Stream csv, CurrentUser me)
+    {
+        ArgumentNullException.ThrowIfNull(csv);
+
+        using var reader = new StreamReader(csv, Encoding.UTF8, detectEncodingFromByteOrderMarks: true, leaveOpen: true);
+        var rows = ParseCsv(await reader.ReadToEndAsync());
+        if (rows.Count == 0)
+            throw new ArgumentException("The CSV file is empty.");
+
+        var expectedHeader = new[] { "Title", "Description", "Status", "Priority", "DueDate", "CategoryId", "AssignedToId" };
+        if (rows[0].Length != expectedHeader.Length ||
+            !rows[0].SequenceEqual(expectedHeader, StringComparer.OrdinalIgnoreCase))
+        {
+            throw new ArgumentException("The CSV header must be: Title,Description,Status,Priority,DueDate,CategoryId,AssignedToId.");
+        }
+
+        var imported = new List<TaskItem>();
+        for (var index = 1; index < rows.Count; index++)
+        {
+            var row = rows[index];
+            if (row.Length == 1 && string.IsNullOrWhiteSpace(row[0]))
+                continue;
+            if (row.Length != expectedHeader.Length)
+                throw new ArgumentException($"CSV row {index + 1} must contain {expectedHeader.Length} columns.");
+
+            var title = row[0].Trim();
+            if (string.IsNullOrWhiteSpace(title) || title.Length > 200)
+                throw new ArgumentException($"CSV row {index + 1} has an invalid title.");
+            if (row[1].Length > 2000)
+                throw new ArgumentException($"CSV row {index + 1} has a description longer than 2000 characters.");
+
+            if (!Enum.TryParse<TaskItemStatus>(row[2], ignoreCase: true, out var status) ||
+                !Enum.IsDefined(status))
+                throw new ArgumentException($"CSV row {index + 1} has an invalid status.");
+            if (!Enum.TryParse<TaskPriority>(row[3], ignoreCase: true, out var priority) ||
+                !Enum.IsDefined(priority))
+                throw new ArgumentException($"CSV row {index + 1} has an invalid priority.");
+
+            DateTime? dueDate = null;
+            if (!string.IsNullOrWhiteSpace(row[4]))
+            {
+                if (!DateTime.TryParse(row[4], CultureInfo.InvariantCulture,
+                        DateTimeStyles.RoundtripKind, out var parsedDueDate))
+                    throw new ArgumentException($"CSV row {index + 1} has an invalid due date.");
+                dueDate = parsedDueDate;
+            }
+
+            var categoryId = ParseNullableInt(row[5], "category", index + 1);
+            var assignedToId = ParseNullableInt(row[6], "assignee", index + 1);
+            var dto = new TaskUpsertDto
+            {
+                Title = title,
+                Description = string.IsNullOrWhiteSpace(row[1]) ? null : row[1].Trim(),
+                Status = status,
+                Priority = priority,
+                DueDate = dueDate,
+                CategoryId = categoryId,
+                AssignedToId = assignedToId
+            };
+
+            await ValidateReferencesAsync(dto, index + 1);
+            imported.Add(new TaskItem
+            {
+                Title = dto.Title,
+                Description = dto.Description,
+                Status = dto.Status,
+                Priority = dto.Priority,
+                DueDate = dto.DueDate,
+                CategoryId = dto.CategoryId,
+                AssignedToId = dto.AssignedToId,
+                CreatedById = me.Id,
+                CreatedAt = DateTime.UtcNow,
+                UpdatedAt = DateTime.UtcNow
+            });
+        }
+
+        if (imported.Count > 0)
+        {
+            db.Tasks.AddRange(imported);
+            await db.SaveChangesAsync();
+        }
+
+        log.LogInformation("Imported {TaskCount} tasks for user {UserId}", imported.Count, me.Id);
+        return imported.Count;
+    }
+
+    private static int? ParseNullableInt(string value, string field, int rowNumber)
+    {
+        if (string.IsNullOrWhiteSpace(value))
+            return null;
+        if (int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var result) && result > 0)
+            return result;
+        throw new ArgumentException($"CSV row {rowNumber} has an invalid {field} ID.");
+    }
+
+    private async Task ValidateReferencesAsync(TaskUpsertDto dto, int rowNumber)
+    {
+        try
+        {
+            await ValidateReferencesAsync(dto);
+        }
+        catch (ArgumentException ex)
+        {
+            throw new ArgumentException($"CSV row {rowNumber}: {ex.Message}", ex);
+        }
+    }
+
+    private async Task NotifyAsync(TaskDto task, string action)
+    {
+        if (notifier is null)
+            return;
+
+        try
+        {
+            await notifier.NotifyAsync(task, action);
+        }
+        catch (Exception ex)
+        {
+            log.LogWarning(ex, "Unable to publish task {Action} notification for task {TaskId}", action, task.Id);
+        }
+    }
+
+    private static void AppendCsvRow(StringBuilder csv, params string?[] values)
+    {
+        csv.AppendJoin(',', values.Select(EscapeCsvValue)).AppendLine();
+    }
+
+    private static string EscapeCsvValue(string? value)
+    {
+        value ??= string.Empty;
+        return value.Contains(',', StringComparison.Ordinal) || value.Contains('"', StringComparison.Ordinal) ||
+               value.Contains('\r', StringComparison.Ordinal) || value.Contains('\n', StringComparison.Ordinal)
+            ? $"\"{value.Replace("\"", "\"\"", StringComparison.Ordinal)}\""
+            : value;
+    }
+
+    private static List<string[]> ParseCsv(string content)
+    {
+        var rows = new List<string[]>();
+        var row = new List<string>();
+        var field = new StringBuilder();
+        var quoted = false;
+
+        for (var i = 0; i < content.Length; i++)
+        {
+            var character = content[i];
+            if (character == '"')
+            {
+                if (quoted && i + 1 < content.Length && content[i + 1] == '"')
+                    field.Append(content[++i]);
+                else
+                    quoted = !quoted;
+            }
+            else if (character == ',' && !quoted)
+            {
+                row.Add(field.ToString());
+                field.Clear();
+            }
+            else if ((character == '\r' || character == '\n') && !quoted)
+            {
+                if (character == '\r' && i + 1 < content.Length && content[i + 1] == '\n')
+                    i++;
+                row.Add(field.ToString());
+                field.Clear();
+                rows.Add(row.ToArray());
+                row.Clear();
+            }
+            else
+            {
+                field.Append(character);
+            }
+        }
+
+        if (field.Length > 0 || row.Count > 0)
+        {
+            row.Add(field.ToString());
+            rows.Add(row.ToArray());
+        }
+
+        return rows;
+    }
+
+    private async Task<TaskItem> FindEditableAsync(int id, CurrentUser me) =>
+        await Visible(me).FirstOrDefaultAsync(t => t.Id == id)
+        ?? throw new KeyNotFoundException("Task not found.");
+
+    private async Task ValidateReferencesAsync(TaskUpsertDto dto)
+    {
+        if (dto.CategoryId.HasValue && !await db.Categories.AnyAsync(c => c.Id == dto.CategoryId))
+            throw new ArgumentException("The selected category does not exist.");
+        if (dto.AssignedToId.HasValue && !await db.Users.AnyAsync(u => u.Id == dto.AssignedToId))
+            throw new ArgumentException("The selected user does not exist.");
+    }
+}

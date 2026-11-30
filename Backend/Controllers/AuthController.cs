@@ -2,6 +2,7 @@
 using Microsoft.AspNetCore.Mvc;
 using TaskManagement.API.DTOs;
 using TaskManagement.API.Interfaces;
+using TaskManagement.API.Middleware;
 using System.Security.Claims;
 
 namespace TaskManagement.API.Controllers;
@@ -27,6 +28,14 @@ public class AuthController : ControllerBase
     public async Task<IActionResult> Login([FromBody] LoginDto dto)
     {
         var result = await _auth.LoginAsync(dto);
+        if (result is null)
+        {
+            return Unauthorized(new ApiErrorResponse(
+                StatusCodes.Status401Unauthorized,
+                "Invalid email or password.",
+                HttpContext.TraceIdentifier));
+        }
+
         return Ok(result);
     }
 

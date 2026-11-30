@@ -1,8 +1,11 @@
+
 using Serilog;
+using Microsoft.AspNetCore.Mvc;
 using TaskManagement.API.Extensions;
 using TaskManagement.API.Middleware;
+using TaskManagement.API.Data;
+using TaskManagement.API.Hubs;
 using Microsoft.OpenApi;
-using TaskManagement.API.Data; // Required for DbSeeder
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -18,7 +21,28 @@ try
 {
     builder.Host.UseSerilog();
 
-    builder.Services.AddControllers();
+    builder.Services.AddControllers()
+        .ConfigureApiBehaviorOptions(options =>
+        {
+            options.InvalidModelStateResponseFactory = context =>
+            {
+                var errors = context.ModelState
+                    .Where(entry => entry.Value?.Errors.Count > 0)
+                    .ToDictionary(
+                        entry => entry.Key,
+                        entry => entry.Value!.Errors
+                            .Select(error => string.IsNullOrWhiteSpace(error.ErrorMessage)
+                                ? "The value is invalid."
+                                : error.ErrorMessage)
+                            .ToArray());
+
+                return new BadRequestObjectResult(new ApiErrorResponse(
+                    StatusCodes.Status400BadRequest,
+                    "The request is invalid.",
+                    context.HttpContext.TraceIdentifier,
+                    errors));
+            };
+        });
     builder.Services.AddEndpointsApiExplorer();
 
     // 2. OpenAPI + Swagger UI with JWT Auth Button
@@ -34,10 +58,12 @@ try
             Description = "Enter your JWT token ONLY (Do not type 'Bearer ').\n\nExample: eyJhbGciOiJIUzI1NiIsInR5cCI6..."
         });
 
-        options.AddSecurityRequirement(document => new OpenApiSecurityRequirement
-        {
-            [new OpenApiSecuritySchemeReference("Bearer", document)] = new List<string>()
-        });
+        options.AddSecurityRequirement(document =>
+            new OpenApiSecurityRequirement
+            {
+                [new OpenApiSecuritySchemeReference("Bearer", document)] =
+                    new List<string>()
+            });
     });
 
     // 3. Application Services
@@ -45,27 +71,31 @@ try
     builder.Services.AddJwtAuth(builder.Configuration);
     builder.Services.AddAppServices();
 
-    // 4. CORS Policy
-    builder.Services.AddCors(o => o.AddPolicy("AllowAll", p =>
+    // 4. SignalR Services
+    builder.Services.AddSignalR();
+    builder.Services.AddScoped<TaskNotifier>();
+
+    // 5. CORS Policy
+    builder.Services.AddCors(o => o.AddPolicy("Frontend", p =>
         p.WithOrigins(
-            "http://localhost:5173",
-            "https://localhost:7123",
-            "http://localhost:5253"
-        )
-        .AllowAnyHeader()
-        .AllowAnyMethod()));
+             "http://localhost:5174",
+             "http://localhost:5173")
+         .AllowAnyHeader()
+         .AllowAnyMethod()
+         .AllowCredentials()));
 
     var app = builder.Build();
 
-    // --- 5. SEED THE DATABASE ON STARTUP ---
+    // 6. Seed the Database on Startup
     using (var scope = app.Services.CreateScope())
     {
-        var dbContext = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var dbContext = scope.ServiceProvider
+            .GetRequiredService<AppDbContext>();
+
         await DbSeeder.SeedAdminAsync(dbContext);
     }
-    // ---------------------------------------
 
-    // 6. Middleware Pipeline
+    // 7. Middleware Pipeline
     app.UseMiddleware<GlobalExceptionMiddleware>();
 
     if (app.Environment.IsDevelopment())
@@ -75,11 +105,17 @@ try
     }
 
     app.UseSerilogRequestLogging();
-    app.UseHttpsRedirection();
-    app.UseCors("AllowAll");
+
+    app.UseCors("Frontend");
+
+    // app.UseHttpsRedirection();
+
     app.UseAuthentication();
     app.UseAuthorization();
+
+    // 8. Map Controllers and SignalR Hub
     app.MapControllers();
+    app.MapHub<TaskHub>("/hubs/tasks");
 
     app.Run();
 }

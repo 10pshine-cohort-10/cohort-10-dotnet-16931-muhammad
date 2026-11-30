@@ -64,7 +64,7 @@ public class AuthService : IAuthService
         };
     }
 
-    public async Task<AuthResponseDto> LoginAsync(LoginDto dto)
+    public async Task<AuthResponseDto?> LoginAsync(LoginDto dto)
     {
         ArgumentNullException.ThrowIfNull(dto);
 
@@ -76,7 +76,7 @@ public class AuthService : IAuthService
         if (user is null || !PasswordHasher.Verify(dto.Password, user.PasswordHash))
         {
             _logger.LogWarning("Failed login attempt for {Email}", dto.Email);
-            throw new UnauthorizedAccessException("Invalid credentials.");
+            return null;
         }
 
         _logger.LogInformation("User logged in successfully: {Email}", user.Email);

@@ -90,7 +90,7 @@ public class AuthServiceTests
     }
 
     [Fact]
-    public async Task LoginAsync_ShouldThrowUnauthorized_WhenPasswordIsWrong()
+    public async Task LoginAsync_ShouldReturnNull_WhenPasswordIsWrong()
     {
         // Arrange
         var registerDto = new RegisterDto
@@ -103,10 +103,43 @@ public class AuthServiceTests
 
         var loginDto = new LoginDto { Email = "login@test.com", Password = "WrongPassword" };
 
-        // Act & Assert
-        // A wrong password should throw an UnauthorizedAccessException
-        await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
-            _authService.LoginAsync(loginDto));
+        var result = await _authService.LoginAsync(loginDto);
+
+        Assert.Null(result);
+    }
+
+    [Fact]
+    public async Task LoginAsync_ShouldReturnToken_WhenCredentialsAreValid()
+    {
+        var registerDto = new RegisterDto
+        {
+            FullName = "Valid Login User",
+            Email = "valid-login@test.com",
+            Password = "CorrectPassword"
+        };
+        await _authService.RegisterAsync(registerDto);
+
+        var result = await _authService.LoginAsync(new LoginDto
+        {
+            Email = registerDto.Email,
+            Password = registerDto.Password
+        });
+
+        Assert.Equal(registerDto.Email, result.Email);
+        Assert.Equal("fake-jwt-token-for-testing", result.Token);
+        Assert.Equal("User", result.Role);
+    }
+
+    [Fact]
+    public async Task LoginAsync_ShouldReturnNull_WhenEmailDoesNotExist()
+    {
+        var result = await _authService.LoginAsync(new LoginDto
+        {
+            Email = "missing@test.com",
+            Password = "AnyPassword"
+        });
+
+        Assert.Null(result);
     }
 
     [Fact]
