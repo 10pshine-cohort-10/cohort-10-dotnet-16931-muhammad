@@ -5,7 +5,6 @@ import Login from './pages/Login.jsx';
 import Signup from './pages/Signup.jsx';
 import Dashboard from './pages/Dashboard.jsx';
 import Tasks from './pages/Tasks.jsx';
-import TaskDetail from './pages/TaskDetail.jsx';
 import TaskForm from './pages/TaskForm.jsx';
 import Profile from './pages/Profile.jsx';
 
@@ -19,7 +18,6 @@ export default function App() {
           <Route index element={<Dashboard />} />
           <Route path="tasks" element={<Tasks />} />
           <Route path="tasks/new" element={<TaskForm />} />
-          <Route path="tasks/:id" element={<TaskDetail />} />
           <Route path="tasks/:id/edit" element={<TaskForm />} />
           <Route path="profile" element={<Profile />} />
         </Route>

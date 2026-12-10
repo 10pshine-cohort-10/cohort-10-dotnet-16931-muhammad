@@ -68,7 +68,7 @@ public class AuthServiceTests
     }
 
     [Fact]
-    public async Task RegisterAsync_ShouldThrowException_WhenEmailAlreadyExists()
+    public async Task RegisterAsync_ShouldReturnNull_WhenEmailAlreadyExists()
     {
         // Arrange
         var dto = new RegisterDto
@@ -82,11 +82,9 @@ public class AuthServiceTests
         await _authService.RegisterAsync(dto);
 
         // Act & Assert
-        // Attempting to register the same email again should throw an InvalidOperationException
-        var exception = await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            _authService.RegisterAsync(dto));
+        var result = await _authService.RegisterAsync(dto);
 
-        Assert.Equal("Email already registered.", exception.Message);
+        Assert.Null(result);
     }
 
     [Fact]
