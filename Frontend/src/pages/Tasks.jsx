@@ -8,6 +8,7 @@ import PriorityDropdown from '../components/PriorityDropdown.jsx';
 import UserAvatar from '../components/UserAvatar.jsx';
 import ConfirmModal from '../components/ConfirmModal.jsx';
 import TaskModal from '../components/TaskModal.jsx';
+import TaskRowActions from '../components/TaskRowActions.jsx';
 import TaskDetail from './TaskDetail.jsx';
 import TaskForm from './TaskForm.jsx';
 import { useTaskChanges } from '../realtime/TaskRealtimeProvider.jsx';
@@ -273,58 +274,6 @@ export default function Tasks() {
     }
   };
 
-  const renderTaskActions = (task) => (
-    <div className="task-row-actions">
-      <button
-        className="task-row-action"
-        type="button"
-        aria-label={`View ${task.title}`}
-        title="View task"
-        onClick={(event) => {
-          event.stopPropagation();
-          openTask(task.id, false);
-        }}
-      >
-        <svg viewBox="0 0 24 24" aria-hidden="true">
-          <path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6-10-6-10-6z" />
-          <circle cx="12" cy="12" r="2.5" />
-        </svg>
-      </button>
-      <button
-        className="task-row-action"
-        type="button"
-        aria-label={`Edit ${task.title}`}
-        title="Edit task"
-        onClick={(event) => {
-          event.preventDefault();
-          event.stopPropagation();
-          openTask(task.id, true);
-        }}
-      >
-        <svg viewBox="0 0 24 24" aria-hidden="true">
-          <path d="M12 20h9" />
-          <path d="M16.5 3.5a2.1 2.1 0 013 3L8 18l-4 1 1-4z" />
-        </svg>
-      </button>
-      <button
-        className="task-row-action task-row-delete"
-        type="button"
-        aria-label={`Delete ${task.title}`}
-        title="Delete task"
-        onClick={(event) => {
-          event.preventDefault();
-          event.stopPropagation();
-          setError('');
-          setDeleteTarget(task);
-        }}
-      >
-        <svg viewBox="0 0 24 24" aria-hidden="true">
-          <path d="M3 6h18M8 6V4h8v2m3 0-1 14H6L5 6m4 4v6m6-6v6" />
-        </svg>
-      </button>
-    </div>
-  );
-
   return (
     <>
       {/* Page Header */}
@@ -514,7 +463,15 @@ export default function Tasks() {
 
                 {/* Actions */}
                 <td>
-                  {renderTaskActions(task)}
+                  <TaskRowActions
+                    task={task}
+                    onView={() => openTask(task.id)}
+                    onEdit={() => openTask(task.id, true)}
+                    onDelete={() => {
+                      setError('');
+                      setDeleteTarget(task);
+                    }}
+                  />
                 </td>
               </tr>
             ))}
@@ -579,7 +536,15 @@ export default function Tasks() {
                         Due {fmtDate(task.dueDate)}
                       </p>
                       <div className="kanban-card-actions">
-                        {renderTaskActions(task)}
+                        <TaskRowActions
+                          task={task}
+                          onView={() => openTask(task.id)}
+                          onEdit={() => openTask(task.id, true)}
+                          onDelete={() => {
+                            setError('');
+                            setDeleteTarget(task);
+                          }}
+                        />
                       </div>
                     </article>
                   ))}

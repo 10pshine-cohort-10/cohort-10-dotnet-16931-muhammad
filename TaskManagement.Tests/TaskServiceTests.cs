@@ -27,7 +27,7 @@ public class TaskServiceTests
             Description = " Description ",
             Priority = TaskPriority.High,
             CategoryId = 1,
-            AssignedToId = 2
+            AssignedToId = 1
         }, User(1));
 
         var saved = await db.Tasks.SingleAsync();
@@ -35,7 +35,7 @@ public class TaskServiceTests
         Assert.Equal("New task", saved.Title);
         Assert.Equal("Description", saved.Description);
         Assert.Equal(1, saved.CreatedById);
-        Assert.Equal(2, saved.AssignedToId);
+        Assert.Equal(1, saved.AssignedToId);
         Assert.Equal(TaskPriority.High, saved.Priority);
     }
 
@@ -60,7 +60,7 @@ public class TaskServiceTests
         {
             Title = "Task for admin",
             AssignedToId = 3
-        }, User(1));
+        }, User(1, true));
 
         Assert.Equal(3, result.AssignedToId);
         Assert.Equal("System Administrator", result.AssignedToName);
@@ -229,7 +229,7 @@ public class TaskServiceTests
             Title = "Task",
             CategoryId = 999,
             AssignedToId = 999
-        }, User(1)));
+        }, User(1, isAdmin: true)));
     }
 
     private static TaskService CreateService(AppDbContext db) =>

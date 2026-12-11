@@ -94,7 +94,7 @@ export default function TaskForm({ taskId, initialTask, statusUpdate, modalConte
     try {
       const saved = id ? await tasksApi.update(id, body) : await tasksApi.create(body);
       if (onSaved) onSaved(saved);
-      else navigate(`/tasks/${saved.id}`, { replace: true });
+      else navigate('/tasks', { replace: true });
     } catch (err) {
       setError(err.message);
       setFieldErrors(err.errors || {});
@@ -172,7 +172,7 @@ export default function TaskForm({ taskId, initialTask, statusUpdate, modalConte
           <button className="btn-primary inline" disabled={busy || !taskReady}>{busy ? 'Saving…' : id ? 'Save changes' : 'Create task'}</button>
           {onCancel
             ? <button className="btn-secondary" type="button" onClick={onCancel}>Cancel</button>
-            : <Link className="btn-secondary as-link" to={id ? `/tasks/${id}` : '/tasks'}>Cancel</Link>}
+            : <Link className="btn-secondary as-link" to="/tasks">Cancel</Link>}
         </div>
       </form>
     </>

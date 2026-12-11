@@ -73,6 +73,7 @@ public class TaskService : ITaskService
     {
         ArgumentNullException.ThrowIfNull(dto);
         ValidateTitle(dto.Title);
+        ValidateAssignment(dto.AssignedToId, me);
         await ValidateReferencesAsync(dto);
         var now = DateTime.UtcNow;
         var task = new TaskItem
@@ -100,6 +101,7 @@ public class TaskService : ITaskService
     {
         ArgumentNullException.ThrowIfNull(dto);
         ValidateTitle(dto.Title);
+        ValidateAssignment(dto.AssignedToId, me);
         var task = await FindEditableAsync(id, me);
         var previousAssignedToId = task.AssignedToId;
         await ValidateReferencesAsync(dto);
@@ -288,6 +290,8 @@ public class TaskService : ITaskService
                 throw new CsvValidationException(item.RowNumber, "CategoryId", "The selected category does not exist.");
             if (item.AssignedToId.HasValue && !existingAssignedToIds.Contains(item.AssignedToId.Value))
                 throw new CsvValidationException(item.RowNumber, "AssignedToId", "The selected user does not exist.");
+            if (!me.IsAdmin && item.AssignedToId.HasValue && item.AssignedToId.Value != me.Id)
+                throw new CsvValidationException(item.RowNumber, "AssignedToId", "Regular users can assign tasks only to themselves.");
         }
 
         if (imported.Count > 0)
@@ -444,6 +448,12 @@ public class TaskService : ITaskService
             throw new ArgumentException("The selected category does not exist.");
         if (dto.AssignedToId.HasValue && !await db.Users.AnyAsync(u => u.Id == dto.AssignedToId))
             throw new ArgumentException("The selected user does not exist.");
+    }
+
+    private static void ValidateAssignment(int? assignedToId, CurrentUser me)
+    {
+        if (!me.IsAdmin && assignedToId.HasValue && assignedToId.Value != me.Id)
+            throw new ForbiddenAccessException("Regular users can assign tasks only to themselves.");
     }
 
     private static void ValidateTitle(string? title)

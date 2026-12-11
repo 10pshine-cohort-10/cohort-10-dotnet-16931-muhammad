@@ -12,7 +12,7 @@ namespace TaskManagement.Tests;
 public class GlobalExceptionMiddlewareTests
 {
     [Fact]
-    public async Task InvokeAsync_ShouldReturnGeneric500ResponseForUnexpectedException()
+    public async Task InvokeAsync_ShouldReturnConflictResponseForInvalidOperationException()
     {
         var middleware = CreateMiddleware(_ => throw new InvalidOperationException("secret database details"));
         var context = CreateContext("trace-500");
@@ -21,6 +21,7 @@ public class GlobalExceptionMiddlewareTests
 
         Assert.Equal(StatusCodes.Status409Conflict, context.Response.StatusCode);
         var response = await ReadResponse(context);
+        Assert.Equal(StatusCodes.Status409Conflict, response.GetProperty("statusCode").GetInt32());
         Assert.Equal("The request could not be completed.", response.GetProperty("message").GetString());
         Assert.Equal("trace-500", response.GetProperty("traceId").GetString());
         Assert.DoesNotContain("secret database details", response.ToString());
@@ -35,7 +36,9 @@ public class GlobalExceptionMiddlewareTests
         await middleware.InvokeAsync(context);
 
         Assert.Equal(StatusCodes.Status500InternalServerError, context.Response.StatusCode);
+        Assert.Equal("application/json; charset=utf-8", context.Response.ContentType);
         var response = await ReadResponse(context);
+        Assert.Equal(StatusCodes.Status500InternalServerError, response.GetProperty("statusCode").GetInt32());
         Assert.Equal("An unexpected error occurred. Please try again later.", response.GetProperty("message").GetString());
         Assert.DoesNotContain("secret details", response.ToString());
     }
@@ -53,10 +56,28 @@ public class GlobalExceptionMiddlewareTests
         await middleware.InvokeAsync(context);
 
         Assert.Equal(expectedStatus, context.Response.StatusCode);
+        var response = await ReadResponse(context);
+        Assert.Equal(expectedStatus, response.GetProperty("statusCode").GetInt32());
+        Assert.False(string.IsNullOrWhiteSpace(response.GetProperty("message").GetString()));
     }
 
     [Fact]
-    public async Task InvokeAsync_ShouldRethrowWhenResponseHasStarted()
+    public async Task InvokeAsync_ShouldReturnDuplicateEmailMessage()
+    {
+        var middleware = CreateMiddleware(_ => throw new DuplicateEmailException());
+        var context = CreateContext("trace-duplicate-email");
+
+        await middleware.InvokeAsync(context);
+
+        Assert.Equal(StatusCodes.Status409Conflict, context.Response.StatusCode);
+        var response = await ReadResponse(context);
+        Assert.Equal(StatusCodes.Status409Conflict, response.GetProperty("statusCode").GetInt32());
+        Assert.Equal("Email already registered.", response.GetProperty("message").GetString());
+        Assert.Equal("trace-duplicate-email", response.GetProperty("traceId").GetString());
+    }
+
+    [Fact]
+    public async Task InvokeAsync_ShouldNotRethrowWhenResponseHasStarted()
     {
         var middleware = CreateMiddleware(async context =>
         {
@@ -66,7 +87,7 @@ public class GlobalExceptionMiddlewareTests
         var context = CreateContext("trace-started");
         context.Features.Set<IHttpResponseFeature>(new StartedResponseFeature());
 
-        await Assert.ThrowsAsync<Exception>(() => middleware.InvokeAsync(context));
+        await middleware.InvokeAsync(context);
 
         Assert.Equal(StatusCodes.Status200OK, context.Response.StatusCode);
     }

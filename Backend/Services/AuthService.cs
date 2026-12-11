@@ -24,7 +24,7 @@ public class AuthService : IAuthService
         _logger = logger;
     }
 
-    public async Task<AuthResponseDto> RegisterAsync(RegisterDto dto)
+    public async Task<AuthResponseDto?> RegisterAsync(RegisterDto dto)
     {
         ArgumentNullException.ThrowIfNull(dto);
 
@@ -32,7 +32,7 @@ public class AuthService : IAuthService
         if (exists)
         {
             _logger.LogWarning("Registration failed: Email {Email} already exists.", dto.Email);
-            throw new InvalidOperationException("Email already registered.");
+            return null;
         }
 
         // Force regular registrations to always be "User" role

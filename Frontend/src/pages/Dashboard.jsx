@@ -4,9 +4,12 @@ import { dashboardApi, tasksApi } from '../api/client.js';
 import { useAuth } from '../auth/AuthContext.jsx';
 import { fmtDate, isOverdue } from '../constants.js';
 import { PriorityTag, StatusLozenge } from '../components/Lozenge.jsx';
+import ConfirmModal from '../components/ConfirmModal.jsx';
 import TaskModal from '../components/TaskModal.jsx';
+import TaskRowActions from '../components/TaskRowActions.jsx';
 import UserAvatar from '../components/UserAvatar.jsx';
 import TaskForm from './TaskForm.jsx';
+import TaskDetail from './TaskDetail.jsx';
 import { useTaskChanges } from '../realtime/TaskRealtimeProvider.jsx';
 
 const cards = [
@@ -24,7 +27,27 @@ export default function Dashboard() {
   const [tasks, setTasks] = useState(null);
   const [tasksError, setTasksError] = useState('');
   const [createModalOpen, setCreateModalOpen] = useState(false);
+  const [selectedTask, setSelectedTask] = useState(null);
+  const [deleteTarget, setDeleteTarget] = useState(null);
+  const [deleteError, setDeleteError] = useState('');
+  const [deleteBusy, setDeleteBusy] = useState(false);
   const [refreshKey, setRefreshKey] = useState(0);
+
+  const openTask = (id, editing = false) => setSelectedTask({ id, editing });
+
+  const removeTask = async () => {
+    setDeleteError('');
+    setDeleteBusy(true);
+    try {
+      await tasksApi.remove(deleteTarget.id);
+      setDeleteTarget(null);
+      setRefreshKey((key) => key + 1);
+    } catch (err) {
+      setDeleteError(err.message);
+    } finally {
+      setDeleteBusy(false);
+    }
+  };
 
   useEffect(() => {
     let cancelled = false;
@@ -105,12 +128,21 @@ export default function Dashboard() {
                   <th>Priority</th>
                   <th>Assignee</th>
                   <th>Due</th>
+                  <th><span className="sr-only">Actions</span></th>
                 </tr>
               </thead>
               <tbody>
                 {tasks?.map((task) => (
                   <tr key={task.id}>
-                    <td><Link className="task-row-title" to={`/tasks/${task.id}`}>{task.title}</Link></td>
+                    <td>
+                      <button
+                        className="task-row-title dashboard-task-title"
+                        type="button"
+                        onClick={() => openTask(task.id)}
+                      >
+                        {task.title}
+                      </button>
+                    </td>
                     <td><StatusLozenge value={task.status} /></td>
                     <td><PriorityTag value={task.priority} /></td>
                     <td>
@@ -124,13 +156,24 @@ export default function Dashboard() {
                       </div>
                     </td>
                     <td className={isOverdue(task) ? 'overdue' : ''}>{fmtDate(task.dueDate)}</td>
+                    <td>
+                      <TaskRowActions
+                        task={task}
+                        onView={() => openTask(task.id)}
+                        onEdit={() => openTask(task.id, true)}
+                        onDelete={() => {
+                          setDeleteError('');
+                          setDeleteTarget(task);
+                        }}
+                      />
+                    </td>
                   </tr>
                 ))}
                 {tasks && tasks.length === 0 && (
-                  <tr><td className="empty" colSpan="5">No tasks yet.</td></tr>
+                  <tr><td className="empty" colSpan="6">No tasks yet.</td></tr>
                 )}
                 {!tasks && !tasksError && (
-                  <tr><td className="empty" colSpan="5">Loading tasks…</td></tr>
+                  <tr><td className="empty" colSpan="6">Loading tasks…</td></tr>
                 )}
               </tbody>
             </table>
@@ -148,6 +191,34 @@ export default function Dashboard() {
             }}
           />
         </TaskModal>
+      )}
+      {selectedTask && (
+        <TaskDetail
+          key={`${selectedTask.id}-${selectedTask.editing}`}
+          id={selectedTask.id}
+          modal
+          startEditing={selectedTask.editing}
+          onClose={() => setSelectedTask(null)}
+          onDeleted={() => {
+            setSelectedTask(null);
+            setRefreshKey((key) => key + 1);
+          }}
+          onUpdated={() => setRefreshKey((key) => key + 1)}
+        />
+      )}
+      {deleteTarget && (
+        <ConfirmModal
+          title="Delete task"
+          message={`Delete "${deleteTarget.title}"? This cannot be undone.`}
+          confirmLabel="Delete"
+          busy={deleteBusy}
+          error={deleteError}
+          onCancel={() => {
+            setDeleteTarget(null);
+            setDeleteError('');
+          }}
+          onConfirm={removeTask}
+        />
       )}
     </>
   );

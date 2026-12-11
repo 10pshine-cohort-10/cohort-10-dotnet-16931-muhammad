@@ -89,6 +89,35 @@ public class ControllerTests
     }
 
     [Fact]
+    public async Task AuthController_Register_ShouldReturnConflictForDuplicateEmail()
+    {
+        var authService = new Mock<IAuthService>();
+        authService.Setup(x => x.RegisterAsync(It.IsAny<RegisterDto>()))
+            .ReturnsAsync((AuthResponseDto?)null);
+        var controller = new AuthController(authService.Object)
+        {
+            ControllerContext = new ControllerContext
+            {
+                HttpContext = new DefaultHttpContext { TraceIdentifier = "trace-register" }
+            }
+        };
+
+        var result = await controller.Register(new RegisterDto
+        {
+            FullName = "Duplicate User",
+            Email = "duplicate@test.com",
+            Password = "Password123!"
+        });
+
+        var response = Assert.IsType<ConflictObjectResult>(result);
+        var error = Assert.IsType<ApiErrorResponse>(response.Value);
+        Assert.Equal(StatusCodes.Status409Conflict, response.StatusCode);
+        Assert.Equal(StatusCodes.Status409Conflict, error.StatusCode);
+        Assert.Equal("Email already registered.", error.Message);
+        Assert.Equal("trace-register", error.TraceId);
+    }
+
+    [Fact]
     public async Task DashboardController_Summary_ShouldReturnDashboard()
     {
         var taskService = new Mock<ITaskService>();
@@ -131,6 +160,7 @@ public class ControllerTests
             TestUser(2, "Adam", "adam@test.com"));
         await db.SaveChangesAsync();
         var controller = new UsersController(db);
+        SetUser(controller, 1, "Admin");
 
         var result = await controller.List();
 

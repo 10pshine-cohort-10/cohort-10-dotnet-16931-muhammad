@@ -24,6 +24,14 @@ public class AuthController : ControllerBase
     public async Task<IActionResult> Register([FromBody] RegisterDto dto)
     {
         var result = await _auth.RegisterAsync(dto);
+        if (result is null)
+        {
+            return Conflict(new ApiErrorResponse(
+                StatusCodes.Status409Conflict,
+                "Email already registered.",
+                HttpContext.TraceIdentifier));
+        }
+
         return Ok(result);
     }
 

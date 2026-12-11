@@ -22,9 +22,17 @@ public class UsersController : ControllerBase
 
     // Used by the "Assignee" dropdown.
     [HttpGet]
-    public async Task<ActionResult<List<UserLookupDto>>> List() =>
-        Ok(await _db.Users.AsNoTracking().OrderBy(u => u.FullName)
+    public async Task<ActionResult<List<UserLookupDto>>> List()
+    {
+        var currentUser = User.ToCurrentUser();
+        var query = _db.Users.AsNoTracking().AsQueryable();
+
+        if (!currentUser.IsAdmin)
+            query = query.Where(u => u.Id == currentUser.Id);
+
+        return Ok(await query.OrderBy(u => u.FullName)
             .Select(u => new UserLookupDto(u.Id, u.FullName, u.Email)).ToListAsync());
+    }
 
     // Used by the Profile page.
     [HttpGet("me")]

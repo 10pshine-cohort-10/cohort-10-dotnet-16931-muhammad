@@ -38,12 +38,13 @@ public class GlobalExceptionMiddleware
                 ? csvValidation.Errors
                 : null;
 
-            var status = ex switch
+            var (statusCode, message) = ex switch
             {
                 KeyNotFoundException => (StatusCodes.Status404NotFound, "The requested resource was not found."),
                 ForbiddenAccessException => (StatusCodes.Status403Forbidden, "You do not have permission to perform this action."),
                 UnauthorizedAccessException => (StatusCodes.Status401Unauthorized, "Authentication is required."),
                 ArgumentException or FormatException => (StatusCodes.Status400BadRequest, "The request is invalid."),
+                DuplicateEmailException => (StatusCodes.Status409Conflict, ex.Message),
                 InvalidOperationException or DbUpdateException => (StatusCodes.Status409Conflict, "The request could not be completed."),
                 _ => (StatusCodes.Status500InternalServerError, "An unexpected error occurred. Please try again later.")
             };
@@ -51,7 +52,7 @@ public class GlobalExceptionMiddleware
             _logger.LogError(
                 ex,
                 "Request failed with status code {StatusCode}. TraceId: {TraceId}",
-                status.Item1,
+                statusCode,
                 traceId);
 
             if (context.Response.HasStarted)
@@ -59,14 +60,15 @@ public class GlobalExceptionMiddleware
                 _logger.LogWarning(
                     "Unable to write the API error response because the response has already started. TraceId: {TraceId}",
                     traceId);
-                throw;
+                return;
             }
 
             context.Response.Clear();
-            context.Response.StatusCode = status.Item1;
+            context.Response.StatusCode = statusCode;
+            context.Response.ContentType = "application/json; charset=utf-8";
 
             await context.Response.WriteAsJsonAsync(
-                new ApiErrorResponse(status.Item1, status.Item2, traceId, validationErrors),
+                new ApiErrorResponse(statusCode, message, traceId, validationErrors),
                 context.RequestAborted);
         }
     }
